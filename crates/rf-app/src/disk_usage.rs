@@ -175,6 +175,10 @@ impl DiskUsageView {
         Some((t.clone(), self.cur, t.path(self.cur)))
     }
 
+    pub(crate) fn show_duplicates(&mut self, cx: &mut Context<Self>) {
+        self.set_tab(Tab::Duplicates, cx);
+    }
+
     fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if tab == Tab::Duplicates && self.dupes.is_none() {
             let me = cx.entity().downgrade();

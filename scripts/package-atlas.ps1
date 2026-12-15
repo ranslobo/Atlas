@@ -1,0 +1,16 @@
+# Run from a Windows x64 checkout. The archive does not require npm, Node or CodeGraph on PATH.
+param([ValidateSet('debug','release')][string]$Profile='debug')
+$ErrorActionPreference='Stop'
+$root = Split-Path $PSScriptRoot
+$bin = Join-Path $root "target\$Profile"
+if (!(Test-Path "$bin\codegraph\node.exe")) { & "$PSScriptRoot\bundle-codegraph.ps1" -Destination $bin }
+$pkg = Get-Content "$bin\codegraph\package.json" -Raw | ConvertFrom-Json
+if ($pkg.version -ne '1.6.2' -or $pkg.name -ne '@colbymchenry/codegraph-win32-x64') { throw 'Wrong CodeGraph version or architecture' }
+$stage = Join-Path $root "target\plus-cache\$([guid]::NewGuid())"
+New-Item -ItemType Directory -Path $stage | Out-Null
+Copy-Item -LiteralPath "$root\LICENSE","$root\atlas-settings.toml","$root\README.md","$root\README.upstream.md" -Destination $stage
+(Get-Content -Raw "$root\Start-Atlas.cmd").Replace('target\debug\','') | Set-Content -Encoding ascii "$stage\Start-Atlas.cmd"
+$archive = Join-Path $root "target\Atlas-win-x64-$Profile.zip"
+tar.exe -a -cf $archive -C $stage Start-Atlas.cmd atlas-settings.toml LICENSE README.md README.upstream.md -C $bin Atlas.exe atlas-agent.exe codegraph
+if ($LASTEXITCODE) { throw 'Failed to package Atlas' }
+Get-Item -LiteralPath $archive | Select-Object FullName,Length

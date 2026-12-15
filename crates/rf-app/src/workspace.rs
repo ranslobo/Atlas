@@ -754,6 +754,8 @@ pub struct Workspace {
     /// workspace is known at a glance (a Reddit suggestion, 2026-11-18). Shown only while a session of that name is saved.
     session_name: Option<String>,
     palette: Option<Entity<crate::command_palette::CommandPalette>>,
+    pub(crate) graph: Option<Entity<crate::codegraph::GraphView>>,
+    pub(crate) utilities: Option<Entity<crate::utilities::Panel>>,
     quick_jump: Option<Entity<crate::quick_jump::QuickJump>>,
     quick_jump_return_to_name: bool,
     bulk: Option<Entity<crate::bulk_rename::BulkRename>>,
@@ -2114,6 +2116,8 @@ impl Workspace {
             _width_save: None,
             session_name: None,
             palette: None,
+            graph: None,
+            utilities: None,
             quick_jump: None,
             quick_jump_return_to_name: false,
             bulk: None,
@@ -7953,6 +7957,31 @@ impl Workspace {
         // HyperDownload and the Recycle Bin: at the bottom above Settings, in the list under the tags, or the Recycle Bin pinned
         // among folders (Settings › Appearance › Sidebar sections, PR 847)
         let mut bottom: Vec<AnyElement> = Vec::new();
+        let prefs = cx.global::<crate::settings::Settings>();
+        for (enabled, id, title, icon) in [
+            (prefs.sidebar_containers, "sb-containers", t!("Konteynerler"), L::Server),
+            (prefs.sidebar_cleanup, "sb-cleanup", t!("Depolama temizliği"), L::Eraser),
+            (true, "sb-graph", "CodeGraph", L::Code),
+        ] {
+            if !enabled { continue; }
+            let hover = p.hover;
+            bottom.push(h_flex().id(id).role(Role::Button).aria_label(title)
+                .h(px(32.)).gap_2().rounded(crate::theme::RADIUS_SM).cursor_pointer()
+                .when(rail, |d| d.justify_center()).when(!rail, |d| d.px_2())
+                .hover(move |s| s.bg(hover))
+                .child(Icon::new(icon).size(px(16.)).text_color(p.accent))
+                .when(!rail, |d| d.child(div().truncate().child(title)))
+                .on_click(cx.listener(move |ws, _, window, cx| {
+                    let root = ws.active_tab().read(cx).location().path().map(Path::to_path_buf);
+                    let owner = cx.entity().downgrade();
+                    if id == "sb-graph" {
+                        ws.graph = Some(cx.new(|cx| crate::codegraph::GraphView::new(owner, root, window, cx)));
+                    } else {
+                        ws.utilities = Some(cx.new(|cx| crate::utilities::Panel::new(owner, id == "sb-containers", root, window, cx)));
+                    }
+                    cx.notify();
+                })).into_any_element());
+        }
         // HyperDownload's page, when the add-on is installed (above the Recycle Bin)
         if bin_layout.hd_in_list || bin_layout.hd_at_bottom {
             let row = self.sidebar_item(
@@ -9978,7 +10007,7 @@ impl Render for Workspace {
         });
         // Taskbar title follows the active folder. With a plain hyphen, as Windows' own titles have ("Downloads - File Explorer");
         // the em dash was the odd one out on the taskbar and in Alt+Tab (discussion 861).
-        let title = format!("{} - rustyfiles", self.active_tab().read(cx).title(cx));
+        let title = format!("{} - Atlas", self.active_tab().read(cx).title(cx));
         if title != self.last_title {
             window.set_window_title(&title);
             self.last_title = title;
@@ -10157,7 +10186,7 @@ impl Render for Workspace {
         }
         // the hosted preview handler is a separate window: hide it whenever something of ours
         // could be under it (pane closed, a dialog or the Status Center open, palette, bulk rename)
-        let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.quick_jump.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx) || crate::torrent_choice::is_open(window, cx);
+        let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.graph.is_some() || self.utilities.is_some() || self.quick_jump.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx) || crate::torrent_choice::is_open(window, cx);
         let covered = !pane_shown || overlay_open || self.quick_look.is_some();
         self.preview.update(cx, |pv, _| pv.set_occluded(covered));
         // the window the shell engine's questions belong to (issue 187: they opened behind it)
@@ -10748,6 +10777,8 @@ impl Render for Workspace {
             .children(crate::status_center::update_toast(&p, self.picker.is_some(), cx.global::<crate::settings::Settings>().dismissed_update.as_deref()))
             .children(quick_look_layer)
             .children(self.palette.clone())
+            .children(self.graph.clone())
+            .children(self.utilities.clone())
             .children(self.quick_jump.clone())
             .children(crate::fluent_menu::current(window, cx))
             .children(crate::prompt::current(window, cx))

@@ -3684,6 +3684,9 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     let space = s.sidebar_drive_space;
     let bars = s.sidebar_drive_bars;
     let free = s.sidebar_drive_free;
+    let graph = s.codegraph_enabled;
+    let containers = s.sidebar_containers;
+    let cleanup = s.sidebar_cleanup;
     let net_apart = s.sidebar_network_drives_apart;
     let recycle_place = s.sidebar_recycle_place;
     let (tree_on, tree_follow) = (s.sidebar_tree, s.sidebar_tree_follow);
@@ -3698,6 +3701,15 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         move || {
             let shown = |k: &str| !hidden.iter().any(|h| h == k);
             vec![
+                sub(&pp, "CodeGraph", Some(t!("Yerel kod dizini ve MCP sembol araması")), switch("sb-graph", &pp, graph, move |_, cx| {
+                    settings::update(cx, |s| s.codegraph_enabled = !graph)
+                })),
+                sub(&pp, t!("Konteynerler"), Some("Kiri · Docker Desktop"), switch("sb-containers", &pp, containers, move |_, cx| {
+                    settings::update(cx, |s| s.sidebar_containers = !containers)
+                })),
+                sub(&pp, t!("Depolama temizliği"), None, switch("sb-cleanup", &pp, cleanup, move |_, cx| {
+                    settings::update(cx, |s| s.sidebar_cleanup = !cleanup)
+                })),
                 sub(&pp, t!("Kullanıcı klasörleri"), Some(t!("Masaüstü, İndirilenler, Belgeler, Resimler, Müzik ve Videolar sabitlenenlerden ayrı, kendi bölümlerinde")), switch("sb-user-folders", &pp, user_folders, move |_, cx| {
                     settings::update(cx, |s| s.sidebar_user_folders = !user_folders)
                 })),
@@ -6309,28 +6321,8 @@ const DISCORD_URL: &str = "https://discord.gg/rustyfiles";
 const ISSUES_URL: &str = "https://github.com/gelenmedya/rustyfiles/issues/new";
 const RELEASES_URL: &str = "https://github.com/gelenmedya/rustyfiles/releases";
 
-/// The About page's top: the logo beside the name (the brand wordmark, as on rustyfiles.com and the speed test card), drawn once per
-/// theme at twice its size so it stays sharp up to 200 % scaling.
 fn about_wordmark(p: &Palette) -> AnyElement {
-    use std::sync::{Arc, Mutex};
-    static DRAWN: Mutex<[Option<Arc<gpui_kit::RenderImage>>; 2]> = Mutex::new([None, None]);
-    const HEIGHT: f32 = 44.0;
-    let ink = if p.dark { crate::brand::WORDMARK_INK } else { "#1b1a1f" };
-    let image = {
-        let mut drawn = DRAWN.lock().unwrap_or_else(|e| e.into_inner());
-        let slot = &mut drawn[p.dark as usize];
-        if slot.is_none() {
-            *slot = crate::brand::wordmark_image((HEIGHT * 2.0) as u32, ink);
-        }
-        slot.clone()
-    };
-    let Some(image) = image else { return div().into_any_element() };
-    div()
-        .px_1()
-        .pt_2()
-        .pb_3()
-        .child(gpui_kit::img(image).h(px(HEIGHT)).w(px(HEIGHT * crate::brand::wordmark_aspect())))
-        .into_any_element()
+    div().px_1().py_2().text_2xl().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Atlas").into_any_element()
 }
 
 fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
@@ -6368,12 +6360,12 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         card(
             p,
             L::FolderOpen,
-            "rustyfiles",
+            "Atlas",
             Some(&version),
-            button("copy-ver", p, t!("Kopyala"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("rustyfiles {ver}")))),
+            button("copy-ver", p, t!("Kopyala"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("Atlas {ver}")))),
         ),
         update_card(p, &s),
-        section(p, "GitHub"),
+        section(p, "Rusty Files · Upstream"),
         link_row(p, "gh-star", L::Star, t!("GitHub'da yıldız ver"), Some(t!("rustyfiles işinize yarıyorsa başkalarının da bulmasına yardım eder.")), |_, _| open_url(REPO_URL)),
         link_row(p, "coffee", L::Coffee, t!("Geliştiriciye bir kahve ısmarla"), Some(t!("rustyfiles'ı tek başıma geliştiriyorum; her destek, devam etmeme yardım eder.")), |_, _| open_url(crate::installer::DONATE)),
         link_row(p, "gh-issue", L::MessageSquare, t!("Hata bildir ya da öneride bulun"), None, |_, _| open_url(ISSUES_URL)),

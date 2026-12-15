@@ -1,0 +1,9 @@
+language = "en"
+sidebar_containers = true
+sidebar_cleanup = true
+git_integration = false
+auto_update = false
+addons_auto_update = false
+run_in_background = false
+name_index = false
+search_index = false

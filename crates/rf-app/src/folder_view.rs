@@ -1439,6 +1439,7 @@ pub struct FolderView {
     /// Keeps the tab drawing while the bin changes (the command bar over the bin reads its selection and its listing: `bin_view`).
     _bin_sub: Option<Subscription>,
     /// The disk usage page of this tab (kept while the tab stays on that folder).
+    pub(crate) open_duplicates: bool,
     disk_usage: Option<Entity<crate::disk_usage::DiskUsageView>>,
     /// HyperDownload's page, while this view shows it.
     downloads: Option<Entity<crate::downloads_view::DownloadsView>>,
@@ -1839,6 +1840,7 @@ impl FolderView {
             typeahead: (String::new(), Instant::now()),
             recycle: None,
             _bin_sub: None,
+            open_duplicates: false,
             disk_usage: None,
             downloads: None,
             git: None,
@@ -11500,6 +11502,9 @@ impl Render for FolderView {
                             crate::disk_usage::DiskEvent::OpenInNewTab(path) => cx.emit(FolderEvent::OpenInNewTab(Location::Path(path.clone()))),
                         })
                         .detach();
+                        if std::mem::take(&mut self.open_duplicates) {
+                            dv.update(cx, |view, cx| view.show_duplicates(cx));
+                        }
                         self.disk_usage = Some(dv.clone());
                         dv
                     }

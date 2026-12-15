@@ -1473,6 +1473,9 @@ pub struct Settings {
     /// Network (mapped) drives are listed in the sidebar's Network section instead of under Drives (off; discussion 1174). Only while
     /// the Network section is shown: hidden, they stay with the other drives.
     pub sidebar_network_drives_apart: bool,
+    pub codegraph_enabled: bool,
+    pub sidebar_containers: bool,
+    pub sidebar_cleanup: bool,
     /// A "Klasörler" section in the sidebar: the folder tree (drives and the profile folder as roots). Off by default.
     pub sidebar_tree: bool,
     /// The tree opens the branch to the open folder, marks it and scrolls it into view after every navigation.
@@ -2188,6 +2191,9 @@ impl Default for Settings {
             sidebar_drive_bars: true,
             sidebar_drive_free: false,
             sidebar_network_drives_apart: false,
+            codegraph_enabled: false,
+            sidebar_containers: false,
+            sidebar_cleanup: false,
             sidebar_tree: false,
             sidebar_tree_follow: true,
             address_commands: true,

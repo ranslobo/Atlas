@@ -74,6 +74,7 @@ fn main() {
     build_info();
     locales();
     println!("cargo:rerun-if-changed=rustyfiles.rc");
+    println!("cargo:rerun-if-changed=atlas.rc");
     println!("cargo:rerun-if-changed=directlook.rc");
     println!("cargo:rerun-if-changed=assets/rustyfiles.ico");
     println!("cargo:rerun-if-changed=assets/directlook.ico");
@@ -91,7 +92,7 @@ fn main() {
         let _ = std::fs::create_dir_all(&out_assets);
         let _ = std::fs::copy(dir.join("assets/rustyfiles.ico"), out_assets.join("rustyfiles.ico"));
         let _ = std::fs::copy(dir.join("assets/directlook.ico"), out_assets.join("directlook.ico"));
-        for (rc, bin) in [("rustyfiles.rc", "rustyfiles"), ("directlook.rc", "directlook")] {
+        for (rc, bin) in [("atlas.rc", "Atlas"), ("rustyfiles.rc", "rustyfiles"), ("directlook.rc", "directlook")] {
             let text = std::fs::read_to_string(dir.join(rc)).expect("read .rc")
                 .replace("0,1,0,0", &commas)
                 .replace("\"0.1.0\"", &format!("\"{ver}\""));

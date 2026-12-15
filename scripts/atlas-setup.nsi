@@ -9,7 +9,7 @@ InstallDir "${APPDIR}"
 SetCompressor /SOLID zlib
 !define MUI_ICON "..\crates\rf-app\assets\atlas.ico"
 !define MUI_UNICON "..\crates\rf-app\assets\atlas.ico"
-!define MUI_WELCOMEPAGE_TEXT "Install Atlas, Filee, Cleanly, Argus and CodeGraph for your Windows account.$\r$\n$\r$\nAtlas will appear in the Start menu. Windows shortcuts and file associations will stay as they are.$\r$\n$\r$\nClose Atlas and Argus and quit Filee from the tray before updating."
+!define MUI_WELCOMEPAGE_TEXT "Install Atlas, Filee, Cleanly, Argus and CodeGraph for your Windows account.$\r$\n$\r$\nAtlas will appear in the Start menu. Win+E is optional. File associations will stay as they are.$\r$\n$\r$\nFinish conversions and close Atlas, DirectLook and Argus before updating. Setup will ask Filee to exit."
 !insertmacro MUI_PAGE_WELCOME
 Page custom McpPage McpLeave
 !insertmacro MUI_PAGE_INSTFILES
@@ -21,9 +21,59 @@ Page custom McpPage McpLeave
 
 !include "atlas-mcp.nsh"
 
+!macro CheckWritable rel
+  ${If} ${FileExists} "$INSTDIR\${rel}"
+    ClearErrors
+    FileOpen $0 "$INSTDIR\${rel}" a
+    ${If} ${Errors}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Cannot update ${rel}. Close the app using it and click Retry. No files have been replaced." /SD IDCANCEL IDRETRY preflight
+      Abort
+    ${EndIf}
+    FileClose $0
+  ${EndIf}
+!macroend
+
+!macro StopShortcut
+  ${If} $INSTDIR == "${APPDIR}"
+  ${AndIf} ${FileExists} "$INSTDIR\atlas-shortcut.exe"
+    nsExec::Exec /TIMEOUT=5000 '"$INSTDIR\atlas-shortcut.exe" --stop'
+    Pop $0
+    ${If} $0 != 0
+      MessageBox MB_ICONSTOP "Could not stop the Atlas shortcut helper." /SD IDOK
+      Abort
+    ${EndIf}
+    Sleep 150
+  ${EndIf}
+!macroend
+
 Section "Atlas"
+  preflight:
+  !insertmacro CheckWritable "Atlas.exe"
+  !insertmacro CheckWritable "directlook.exe"
+  !insertmacro CheckWritable "atlas-agent.exe"
+  !insertmacro CheckWritable "Cleanly\Cleanly.exe"
+  !insertmacro CheckWritable "Argus\Argus.exe"
+  !insertmacro CheckWritable "codegraph\node.exe"
+  ; Only ask a running bundled Filee to quit. Never force-stop a conversion.
+  ${If} ${FileExists} "$INSTDIR\Filee\Filee.exe"
+    ClearErrors
+    FileOpen $0 "$INSTDIR\Filee\Filee.exe" a
+    ${If} ${Errors}
+      DetailPrint "Waiting for Filee to exit..."
+      nsExec::Exec /TIMEOUT=30000 '"$INSTDIR\Filee\Filee.exe" --quit'
+      Pop $0
+    ${Else}
+      FileClose $0
+    ${EndIf}
+  ${EndIf}
+  !insertmacro CheckWritable "Filee\Filee.exe"
+  !insertmacro CheckWritable "Filee\Filee.dll"
+  !insertmacro StopShortcut
+  !insertmacro CheckWritable "atlas-shortcut.exe"
   SetOutPath "$INSTDIR"
   File "..\target\release\Atlas.exe"
+  File "..\target\release\directlook.exe"
+  File "..\target\release\atlas-shortcut.exe"
   File "..\target\release\atlas-agent.exe"
   File "..\LICENSE" "..\README.md" "..\README.upstream.md"
   SetOutPath "$INSTDIR\Filee"
@@ -44,6 +94,12 @@ Section "Atlas"
   !insertmacro ConnectClient $UseClaude claude "Claude Code"
   ; An explicit /D override is a portable staging install, without user registration.
   StrCmp "$INSTDIR" "${APPDIR}" 0 done
+  ${If} $UseWinE == 1
+    WriteRegStr HKCU "${RUNKEY}" "AtlasWinE" '"$INSTDIR\atlas-shortcut.exe" --run'
+    Exec '"$INSTDIR\atlas-shortcut.exe" --run'
+  ${Else}
+    DeleteRegValue HKCU "${RUNKEY}" "AtlasWinE"
+  ${EndIf}
   CreateShortcut "$SMPROGRAMS\Atlas.lnk" "$INSTDIR\Atlas.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "Atlas"
   WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "${VERSION}"
@@ -58,17 +114,21 @@ SectionEnd
 Section "Uninstall"
   IfFileExists "$INSTDIR\Atlas.exe" +2
   Abort
+  !insertmacro StopShortcut
   ClearErrors
   Delete "$INSTDIR\Atlas.exe"
   IfErrors 0 +3
   MessageBox MB_OK "Close Atlas before uninstalling." /SD IDOK
   Abort
+  Delete "$INSTDIR\atlas-shortcut.exe"
+  Delete "$INSTDIR\directlook.exe"
   Delete "$INSTDIR\atlas-agent.exe"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\README.upstream.md"
   Delete "$INSTDIR\LICENSE"
   !include "..\target\atlas-uninstall.nsh"
   StrCmp "$INSTDIR" "${APPDIR}" 0 done
+  DeleteRegValue HKCU "${RUNKEY}" "AtlasWinE"
   Delete "$SMPROGRAMS\Atlas.lnk"
   DeleteRegKey HKCU "${REGKEY}"
   done:

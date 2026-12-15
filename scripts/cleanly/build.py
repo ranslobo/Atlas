@@ -9,9 +9,10 @@ out=target/sys.argv[2]/'Cleanly'
 stage=target/'cleanly-ui'
 pkg=json.loads((src/'package.json').read_text(encoding='utf8'))
 assert pkg['name']=='cleanly' and pkg['version']=='0.2.0'
-for name in ('src','electron','shared','scripts'):
+for name in ('src','electron','shared'):
     shutil.copytree(src/name,stage/name,dirs_exist_ok=True)
-for name in ('package.json','tsconfig.json','tsconfig.node.json','vite.config.ts','index.html'):
+(stage/'scripts').mkdir(exist_ok=True)
+for name in ('scripts/build-electron.mjs','package.json','tsconfig.json','tsconfig.node.json','vite.config.ts','index.html'):
     shutil.copyfile(src/name,stage/name)
 if not (stage/'node_modules').exists():
     subprocess.run(['cmd.exe','/d','/c','mklink','/J',str(stage/'node_modules'),str(src/'node_modules')],check=True)
@@ -22,8 +23,7 @@ def edit(p,a,b):
     if a not in s: raise RuntimeError(f'Unexpected Cleanly source: {p}: {a}')
     save(p,s.replace(a,b))
 m='electron/main.ts'
-s=read(m).replace('const devServer = process.env.VITE_DEV_SERVER_URL;',"""const devServer: string | undefined = undefined;
-if (!process.argv.includes('--atlas-embedded')) app.exit();
+s=read(m).replace('const devServer = process.env.VITE_DEV_SERVER_URL;',"""if (!process.argv.includes('--atlas-embedded')) app.exit();
 app.disableHardwareAcceleration();
 app.setPath('userData', path.join(app.getPath('appData'), 'Atlas-Cleanly'));""")
 s=s[:s.index("  if (process.platform !== 'darwin') win.setTitleBarOverlay")]+s[s.index('\n}',s.index('win.setTitleBarOverlay')):]
@@ -44,6 +44,20 @@ s=s.replace("  win.once('ready-to-show', () => win?.show());","""  win.on('page-
   });""")
 s=s[:s.index('if (!app.requestSingleInstanceLock())')]+'{\n'+s[s.index('  app.whenReady()'):]
 save(m,s.replace('cleanJunk: (ids) => cleanJunk(ids, progress)','cleanJunk: (ids, selection) => cleanJunk(ids, progress, selection)'))
+edit(m,'    if (devServer) return u.origin === new URL(devServer).origin;','')
+edit(m,'if (devServer) void win.loadURL(devServer);\n  else void win.loadFile(indexHtml);','void win.loadFile(indexHtml);')
+# This build is Electron only. A missing preload must never show a fictional scan.
+save('src/api.ts',"""import type { CleanlyApi } from '../shared/types';
+const bridge = (window as Window & { cleanly?: CleanlyApi }).cleanly;
+if (!bridge) {
+  document.body.textContent = 'Cleanly could not connect to Atlas. Reinstall Atlas to restore the missing bridge.';
+  throw new Error('Cleanly preload unavailable');
+}
+export const api: CleanlyApi = bridge;
+""")
+tsconfig=json.loads(read('tsconfig.json'))
+tsconfig['exclude']=['src/components/Titlebar.tsx','src/mock.ts']
+save('tsconfig.json',json.dumps(tsconfig))
 edit('src/App.tsx',"import { Titlebar } from './components/Titlebar';",'')
 edit('src/App.tsx','<Titlebar />','')
 for f in ['src/components/Sidebar.tsx','src/screens/Settings.tsx']: edit(f,'Yossy Kedmy','Cleanly')
@@ -83,4 +97,6 @@ for name in ['dist','dist-electron']:
         if dest.resolve().parent != app.resolve() or app.resolve().parents[3]!=target.resolve(): raise RuntimeError('Unexpected destination')
         shutil.rmtree(dest)
     shutil.copytree(stage/name,dest)
-shutil.copyfile(stage/'package.json',app/'package.json')
+# The runtime uses bundled JS, not the standalone app's dev server or distribution tools.
+runtime={k:pkg[k] for k in ('name','productName','version','license','private','type','main')}
+(app/'package.json').write_text(json.dumps(runtime,indent=2),encoding='utf8')

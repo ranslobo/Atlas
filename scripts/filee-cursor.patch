@@ -1,0 +1,30 @@
+diff --git a/src/Filee.App/App.axaml.cs b/src/Filee.App/App.axaml.cs
+index 569ab6a..393891d 100644
+--- a/src/Filee.App/App.axaml.cs
++++ b/src/Filee.App/App.axaml.cs
+@@ -551,5 +551,3 @@ private void OpenPendingFiles()
+             return;
+-        var (x, y) = AppHost.Get<TriggerService>().LastCursor;
+-        if (x == 0 && y == 0 && AppHost.Get<WindowService>().Main is { } main)
+-            (x, y) = (main.Position.X + 200, main.Position.Y + 200);
++        var (x, y) = LaunchCursor();
+         radial.ShowForFiles(x, y, files, forAnotherProcess: true);
+@@ -557,2 +555,18 @@ private void OpenPendingFiles()
+
++    // An Atlas launch can arrive before Filee receives its first mouse move.
++    // Use physical desktop pixels, including negative coordinates on secondary monitors.
++    [System.Runtime.InteropServices.DllImport("user32.dll")]
++    private static extern bool GetCursorPos(out System.Drawing.Point point);
++
++    private static (int X, int Y) LaunchCursor()
++    {
++        if (OperatingSystem.IsWindows() && GetCursorPos(out var point))
++            return (point.X, point.Y);
++
++        var last = AppHost.Get<TriggerService>().LastCursor;
++        if (last == (0, 0) && AppHost.Get<WindowService>().Main is { } main)
++            return (main.Position.X + 200, main.Position.Y + 200);
++        return last;
++    }
++
+     /// <summary>The selection a launch for one file may be part of. Only Windows' menu entry starts one process per file.</summary>

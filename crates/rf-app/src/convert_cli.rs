@@ -1,6 +1,6 @@
-//! `rustyfiles convert <files...> --to <format> [--quality 1-100] [--max <px>] [--metadata remove|keep|nolocation] [--first-frame]`: the converter from a terminal or a script (step 1d of
-//! the converter's plan). The same work as the right-click menu's Convert (`rf_win::convert::pictures`): the new files go next to the
-//! originals and never replace a file. No window, no settings: it prints one line a file ("source -> new" or "source: why") where the
+//! Legacy rustyfiles CLI. Atlas routes conversions to Filee instead.
+//! Generated files go next to the originals and never replace a file.
+//! No window, no settings: it prints one line a file ("source -> new" or "source: why") where the
 //! caller reads (`state_api::write_out`), and exits 0 when every file was converted, 1 when some were not, 2 for a command it cannot
 //! read (with the usage).
 
@@ -173,37 +173,6 @@ pub fn run(args: &[String]) -> i32 {
 
 fn is_heif(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("heic") || ext.eq_ignore_ascii_case("heif"))
-}
-
-/// Windows' HEIF codec can report an apartment conflict while copying pixels in the GUI process.
-/// Run these files in the windowless converter process, where Windows can set up its codec.
-pub fn menu_picture(source: &Path, format: PictureFormat, options: &PictureOptions) -> anyhow::Result<PathBuf> {
-    if !is_heif(source) {
-        return rf_win::convert::picture(source, format, options);
-    }
-
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
-
-    let output = Command::new(std::env::current_exe()?)
-        .arg(HEIF_WORKER_ARG)
-        .arg(source)
-        .arg(format.ext())
-        .arg(serde_json::to_string(options)?)
-        .stdin(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW.0)
-        .output()
-        .context("starting the HEIF converter")?;
-    let reply = String::from_utf8_lossy(&output.stdout);
-    let reply = reply.trim_end_matches(['\r', '\n']);
-    if !output.status.success() {
-        ensure!(!reply.is_empty(), "the HEIF converter stopped ({})", output.status);
-        anyhow::bail!("{reply}");
-    }
-    let name = Path::new(reply);
-    ensure!(name.file_name() == Some(name.as_os_str()), "the HEIF converter returned an invalid file name");
-    Ok(source.parent().context("the source has no folder")?.join(name))
 }
 
 fn heif_job(args: &[OsString]) -> anyhow::Result<(PathBuf, PictureFormat, PictureOptions)> {

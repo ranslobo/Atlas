@@ -1193,9 +1193,6 @@ pub struct FolderView {
     grid_cols: usize,
     /// Rows per column of the List filled column by column (issue 170), as drawn last; 0 when the folder is not shown so.
     list_rows: usize,
-    /// The last frame showed an unfinished download's file (`.hdpart`) with its progress: the next one is drawn soon after.
-    parts_shown: std::cell::Cell<bool>,
-    part_tick: bool,
     /// The List filled column by column: each column's left edge and width as drawn last (content coordinates).
     list_cols: Vec<(f32, f32)>,
     /// The column widths measured from the names, and what they were measured for (see `list_column_widths`).
@@ -1435,8 +1432,6 @@ pub struct FolderView {
     /// The disk usage page of this tab (kept while the tab stays on that folder).
     pub(crate) open_duplicates: bool,
     disk_usage: Option<Entity<crate::disk_usage::DiskUsageView>>,
-    /// HyperDownload's page, while this view shows it.
-    downloads: Option<Entity<crate::downloads_view::DownloadsView>>,
     /// Git status of the repository containing this folder (if any).
     pub git: Option<Arc<rf_win::git::GitStatus>>,
     /// Last commit per child of the current folder (commit columns), keyed by name.
@@ -1685,8 +1680,6 @@ impl FolderView {
             },
             grid_cols: 1,
             list_rows: 0,
-            parts_shown: std::cell::Cell::new(false),
-            part_tick: false,
             list_cols: Vec::new(),
             list_widths: None,
             list_size: 1,
@@ -1833,7 +1826,6 @@ impl FolderView {
             _bin_sub: None,
             open_duplicates: false,
             disk_usage: None,
-            downloads: None,
             git: None,
             git_commits: None,
             column_cache: Default::default(),
@@ -1875,11 +1867,6 @@ impl FolderView {
         this
     }
 
-    /// "Bağlantıdan indir…": asks for a link (one on the clipboard is filled in) and downloads it into this folder with HyperDownload.
-    pub fn download_from_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Location::Path(dir) = self.location().clone() else { return };
-        crate::hyperdownload::ask_link(dir, window, cx);
-    }
 
     pub fn location(&self) -> &Location {
         self.history.current()
@@ -1926,7 +1913,6 @@ impl FolderView {
             Location::Library { .. } => L::Library,
             Location::Shell { .. } => L::Usb,
             Location::DiskUsage(_) => L::ChartPie,
-            Location::Downloads => L::ArrowDownToLine,
             Location::Path(p) if rf_win::network::server_root(p).is_some() => L::Server,
             // the archive itself or a folder inside it (name check only: no disk access here, not even for a `.001` name)
             Location::Path(p) if crate::archive_view::is_browsable_path_by_name(p) => L::FileArchive,
@@ -2317,7 +2303,7 @@ impl FolderView {
                     // the "Recent changes heatmap" (Sort and group menu), as in Details
                     .when_some(heat.filter(|_| !selected), |d, h| d.bg(h))
                     .when(!selected, |d| d.hover(|s| s.bg(if alternating { p.stripe_hover() } else { p.hover })))
-                    .child(div().flex_shrink_0().relative().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.icon_hit = true)).child(download_marked(link_marked(
+                    .child(div().flex_shrink_0().relative().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.icon_hit = true)).child(link_marked(
                         faded(match &shell_icon {
                             Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
                             None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, p.dark), is_dir),
@@ -2325,7 +2311,7 @@ impl FolderView {
                         px(16.),
                         e.link,
                         overlay,
-                    ), self.part_frac(ei))).when_some(self.path_of(ei).and_then(|p| crate::tags::first_color(&p, cx)), |d, c| d.child(crate::tags::corner_dot(c, p.card_bg))))
+                    )).when_some(self.path_of(ei).and_then(|p| crate::tags::first_color(&p, cx)), |d, c| d.child(crate::tags::corner_dot(c, p.card_bg))))
                     .child(name_el)
                     .children(compare_marks.as_ref().and_then(|m| self.compare_mark_of(m, ei)).map(|m| compare::badge(m, vi)))
                     .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_tertiary)))
@@ -4054,16 +4040,6 @@ impl FolderView {
         self.tag_snap = Arc::new(map);
     }
 
-    /// How far the download behind an unfinished file (`.hdpart`) is, while HyperDownload's card follows it.
-    fn part_frac(&self, ei: u32) -> Option<f32> {
-        let name = &self.entries.get(ei as usize)?.name;
-        if !is_hyperdownload_part(name) {
-            return None;
-        }
-        let f = crate::hyperdownload::part_progress(&self.path_of(ei)?)?;
-        self.parts_shown.set(true);
-        Some(f)
-    }
 
     /// Whether the folder is shown in groups (Details or Grid with a grouping): the "all groups" button and key apply.
     pub fn has_groups(&self) -> bool {
@@ -5673,7 +5649,7 @@ impl FolderView {
         };
         let overlay = self.overlay_of(ei, visual_px, cx);
         let e = &self.entries[ei as usize];
-        let visual = download_marked(link_marked(visual, visual_px, e.link, overlay), self.part_frac(ei));
+        let visual = link_marked(visual, visual_px, e.link, overlay);
         let rename_input = self.renaming.as_ref().filter(|(i, _)| *i == ei).map(|(_, inp)| inp.clone());
         let renaming_here = rename_input.is_some();
         let label: AnyElement = match rename_input {
@@ -7565,7 +7541,7 @@ impl FolderView {
         }
         let handle = match self.location() {
             Location::Settings => self.settings_scroll.clone(),
-            Location::Home | Location::DiskUsage(_) | Location::Downloads | Location::RecycleBin => return,
+            Location::Home | Location::DiskUsage(_) | Location::RecycleBin => return,
             _ if self.view_mode == ViewMode::Columns => return,
             _ => self.scroll.0.borrow().base_handle.clone(),
         };
@@ -8953,7 +8929,7 @@ impl FolderView {
                         .overflow_hidden()
                         // Settings → "Show checkboxes when selecting items"
                         .when(checkboxes, |d| d.child(self.selection_check(vi, selected, "rowgrp", &p, cx)))
-                        .child(div().flex_shrink_0().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.icon_hit = true)).child(download_marked(link_marked(
+                        .child(div().flex_shrink_0().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.icon_hit = true)).child(link_marked(
                             faded(match &shell_icon {
                                 Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
                                 None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, p.dark), e.is_dir()),
@@ -8961,7 +8937,7 @@ impl FolderView {
                             px(16.),
                             e.link,
                             overlay,
-                        ), self.part_frac(ei))).map(|d| if names_only {
+                        )).map(|d| if names_only {
                             Self::name_target(d, vi, ei, true, hover_select, hand, cx)
                         } else { d.into_any_element() }))
                         .child(name_el)
@@ -10286,12 +10262,6 @@ impl FolderView {
     }
 }
 
-/// Whether `name` is an unfinished HyperDownload file (`.hdpart`, any case); safe for any UTF-8 name.
-fn is_hyperdownload_part(name: &str) -> bool {
-    let suffix = ".hdpart";
-    name.get(name.len().saturating_sub(suffix.len())..)
-        .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix))
-}
 
 /// Width of the timestamp column in Home's recent list (issue 450): wide enough for the widest
 /// rendered date on a single line (e.g. Korean "2026-11-20 오후 9:28" or 12-hour AM/PM), with a
@@ -10698,19 +10668,6 @@ fn tags_col_shown(pref_on: bool, is_search: bool, has_path: bool, tags_any: bool
     pref_on && !is_search && has_path && tags_any
 }
 
-#[cfg(test)]
-mod hyperdownload_name_tests {
-    use super::is_hyperdownload_part;
-
-    #[test]
-    fn unicode_names_are_safe_and_hyperdownload_suffix_is_case_insensitive() {
-        assert!(!is_hyperdownload_part("شارع 28"));
-        assert!(!is_hyperdownload_part("الصالون"));
-        assert!(is_hyperdownload_part("segment.hdpart"));
-        assert!(is_hyperdownload_part("الصالون.HDPART"));
-        assert!(!is_hyperdownload_part("x"));
-    }
-}
 
 /// Files' "Git status" column text.
 fn git_label(s: rf_win::git::FileState) -> &'static str {
@@ -11244,17 +11201,6 @@ impl Render for FolderView {
         // (the tiles' height follows the names' lines, which follow the text size: issue 841)
         self.name_line = tile_name_line(f32::from(crate::settings::list_text_px(window)));
         // an unfinished download's progress on its icon moves on: drawn again in a moment while one is shown
-        if self.parts_shown.replace(false) && !self.part_tick {
-            self.part_tick = true;
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(std::time::Duration::from_millis(700)).await;
-                let _ = this.update(cx, |v, cx| {
-                    v.part_tick = false;
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
         if std::mem::take(&mut self.pending_rename) {
             // Create the editor now, but focus it on the next frame: a focus target that is not
             // part of the frame being drawn gets dropped by GPUI.
@@ -11304,17 +11250,6 @@ impl Render for FolderView {
                 };
                 self.wrap_nav_anim(div().size_full().child(dv).into_any_element(), true)
             }
-            Location::Downloads => {
-                let dv = match &self.downloads {
-                    Some(dv) => dv.clone(),
-                    None => {
-                        let dv = cx.new(|cx| crate::downloads_view::DownloadsView::new(false, cx));
-                        self.downloads = Some(dv.clone());
-                        dv
-                    }
-                };
-                self.wrap_nav_anim(div().size_full().child(dv).into_any_element(), true)
-            }
             Location::RecycleBin => {
                 let rv = self.bin_view(cx);
                 self.wrap_nav_anim(div().size_full().child(rv).into_any_element(), true)
@@ -11323,7 +11258,10 @@ impl Render for FolderView {
         };
         div()
             .id("folder-view")
-            .key_context(FOLDER_CTX)
+            .key_context(if !self.selected.is_empty() && self.selected.iter()
+                .all(|&i| self.entries.get(i as usize).is_some_and(|e| !e.is_dir())) {
+                "FolderView FileeSelection"
+            } else { FOLDER_CTX })
             .track_focus(&self.focus)
             .size_full()
             .on_action(cx.listener(|this, _: &BackspaceBack, window, cx| {
@@ -11494,7 +11432,6 @@ impl Render for FolderView {
             }))
             .on_action(cx.listener(|this, _: &NewFolder, window, cx| this.create_new(true, window, cx)))
             .on_action(cx.listener(|this, _: &NewTextFile, window, cx| this.create_new(false, window, cx)))
-            .on_action(cx.listener(|this, _: &DownloadFromLink, window, cx| this.download_from_link(window, cx)))
             .on_action(cx.listener(|this, _: &FileeConvert, w, cx| this.open_filee(this.selection_paths(), w, cx)))
             .on_action(cx.listener(|this, _: &CopyPath, _, cx| this.copy_path(cx)))
             .on_action(cx.listener(|this, _: &CopyPathQuoted, _, cx| this.copy_path_with(true, cx)))
@@ -12335,7 +12272,6 @@ fn overlay_box(size: Pixels) -> Pixels {
 
 /// `icon` with the marks drawn over it: another program's overlay (`overlay`, icon-sized with its mark in a corner, as Explorer draws
 /// it) and the arrow of a symbolic link or junction (`link`).
-/// An unfinished download's file (`.hdpart`) shows how far it is: a thin molten bar under its icon.
 /// The icon of a hidden, online-only or cut item, drawn faded as Explorer draws it (issue 201: only the name was faded). `size` is
 /// the square the icon is drawn in: the box that fades it is exactly that square. (Without a size of its own the box let a picture
 /// that is taller than wide grow out of its tile, over the names and the row below: issue 298.)
@@ -12344,26 +12280,6 @@ fn faded(icon: AnyElement, dim: bool, size: Pixels) -> AnyElement {
         return icon;
     }
     div().flex().flex_shrink_0().size(size).items_center().justify_center().overflow_hidden().opacity(0.5).child(icon).into_any_element()
-}
-
-fn download_marked(icon: AnyElement, frac: Option<f32>) -> AnyElement {
-    let Some(f) = frac else { return icon };
-    div()
-        .relative()
-        .flex_shrink_0()
-        .child(icon)
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(px(-3.))
-                .h(px(2.))
-                .rounded_full()
-                .bg(gpui::rgba(0x8080_8055))
-                .child(div().h_full().rounded_full().bg(crate::downloads_view::ember()).w(relative(f.clamp(0.02, 1.)))),
-        )
-        .into_any_element()
 }
 
 fn link_marked(icon: AnyElement, size: Pixels, link: bool, overlay: Option<Arc<gpui::RenderImage>>) -> AnyElement {

@@ -28,7 +28,6 @@ const CODE_START: u32 = 1;
 const CODE_LOST: u32 = 2;
 const CODE_COMBO_EXPLORER: u32 = 3;
 const CODE_COMBO_DESKTOP: u32 = 4;
-const CODE_COMBO_SNIP: u32 = 5;
 /// Win+1 .. Win+9: this and the eight after it.
 const CODE_COMBO_APP: u32 = 6;
 const CODE_COMBO_EMOJI: u32 = 15;
@@ -86,7 +85,6 @@ impl Posted {
             Posted::WinCombo(Combo::Explorer) => CODE_COMBO_EXPLORER,
             Posted::WinCombo(Combo::Desktop) => CODE_COMBO_DESKTOP,
             Posted::WinCombo(Combo::Run) => CODE_COMBO_RUN,
-            Posted::WinCombo(Combo::Snip) => CODE_COMBO_SNIP,
             Posted::WinCombo(Combo::InputPanel(View::Emoji)) => CODE_COMBO_EMOJI,
             Posted::WinCombo(Combo::InputPanel(View::Clipboard)) => CODE_COMBO_CLIPBOARD,
             Posted::WinCombo(Combo::App(n)) if n >= 9 => CODE_COMBO_APP_TEN,
@@ -110,7 +108,6 @@ impl Posted {
             CODE_COMBO_LAYOUT => Some(Posted::WinCombo(Combo::NextLayout)),
             CODE_COMBO_SETTINGS => Some(Posted::WinCombo(Combo::Settings)),
             CODE_COMBO_SYSTEM_MENU => Some(Posted::WinCombo(Combo::SystemMenu)),
-            CODE_COMBO_SNIP => Some(Posted::WinCombo(Combo::Snip)),
             CODE_COMBO_EMOJI => Some(Posted::WinCombo(Combo::InputPanel(View::Emoji))),
             CODE_COMBO_CLIPBOARD => Some(Posted::WinCombo(Combo::InputPanel(View::Clipboard))),
             CODE_COMBO_SEARCH => Some(Posted::WinCombo(Combo::Search)),
@@ -212,7 +209,6 @@ mod tests {
         assert_eq!(Posted::decode(Posted::WinCombo(Combo::Desktop).encode()), Some(Posted::WinCombo(Combo::Desktop)));
         assert_eq!(Posted::decode(Posted::WinCombo(Combo::Run).encode()), Some(Posted::WinCombo(Combo::Run)));
         assert!(Posted::WinCombo(Combo::Run).encode() < CODE_CHORD, "Run stays below the chords' codes");
-        assert_eq!(Posted::decode(Posted::WinCombo(Combo::Snip).encode()), Some(Posted::WinCombo(Combo::Snip)));
         assert_eq!(Posted::decode(Posted::WinCombo(Combo::NextLayout).encode()), Some(Posted::WinCombo(Combo::NextLayout)));
         assert!(Posted::WinCombo(Combo::NextLayout).encode() < CODE_CHORD, "the layout key stays below the chords' codes");
         assert_eq!(Posted::decode(Posted::WinCombo(Combo::Settings).encode()), Some(Posted::WinCombo(Combo::Settings)));

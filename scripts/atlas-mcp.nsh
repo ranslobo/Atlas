@@ -1,6 +1,18 @@
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 
+!define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
+Var WinEBox
+Var UseWinE
+
+Function .onInit
+  StrCpy $UseWinE 0
+  ReadRegStr $0 HKCU "${RUNKEY}" "AtlasWinE"
+  ${If} $0 == '"${APPDIR}\atlas-shortcut.exe" --run'
+    StrCpy $UseWinE 1
+  ${EndIf}
+FunctionEnd
+
 Var CodexBox
 Var ClaudeBox
 Var FolderBox
@@ -11,7 +23,7 @@ Var Available
 !define MCP_HELPER '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NonInteractive -NoProfile -File "$PLUGINSDIR\atlas-mcp.ps1"'
 
 Function McpPage
-  !insertmacro MUI_HEADER_TEXT "Connect AI assistants" "Optional local MCP server for this Windows account"
+  !insertmacro MUI_HEADER_TEXT "Windows shortcut and AI assistants" "Optional integrations for this Windows account"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File "atlas-mcp.ps1"
@@ -50,8 +62,11 @@ Function McpPage
   ${NSD_CreateBrowseButton} 78% 71u 22% 16u "Browse..."
   Pop $0
   ${NSD_OnClick} $0 ChooseRoot
-  ${NSD_CreateLabel} 0 96u 100% 43u "Other tools work outside this folder. They can inspect containers and processes and permanently delete reviewed cleanup items. Keep tool approvals enabled in your client."
+  ${NSD_CreateLabel} 0 91u 100% 26u "Tools can inspect containers and processes outside this folder and permanently delete reviewed cleanup items. Keep approvals enabled."
   Pop $0
+  ${NSD_CreateCheckbox} 0 116u 100% 12u "Open Atlas with Win+E (start shortcut helper at sign-in)"
+  Pop $WinEBox
+  ${NSD_SetState} $WinEBox $UseWinE
   nsDialogs::Show
 FunctionEnd
 
@@ -65,6 +80,7 @@ Function ChooseRoot
 FunctionEnd
 
 Function McpLeave
+  ${NSD_GetState} $WinEBox $UseWinE
   ${NSD_GetState} $CodexBox $UseCodex
   ${NSD_GetState} $ClaudeBox $UseClaude
   ${NSD_GetText} $FolderBox $McpFolder

@@ -16,8 +16,6 @@ pub fn related(sub: Sub) -> &'static [(Sub, &'static str)] {
         Sub::FilesPreview => &[(Sub::LookWindow, "DirectLook'u kullan")],
         Sub::FileSearch => &[(Sub::HyperSearch, "Web araması"), (Sub::FilesSizes, "Klasör boyutlarını Everything'den al")],
         Sub::FilesSizes => &[(Sub::FileSearch, "Hızlı arama dizini")],
-        Sub::AppearanceWindow => &[(Sub::DockGeneral, "Düz arka plan")],
-        Sub::DockGeneral => &[(Sub::Desktop, "Masaüstü simgelerini göster")],
         Sub::Integration => &[(Sub::GeneralStartup, "Windows başladığında rustyfiles'ı aç")],
         Sub::Tabs => &[(Sub::TwinPane, "Yeni sekmeleri çift bölmeyle aç")],
         Sub::TwinPane => &[(Sub::Tabs, "Yeni sekme şunu açar")],
@@ -30,15 +28,7 @@ mod tests {
     use super::related;
     use crate::settings_nav::{SUBS, Sub};
 
-    /// The sub-page a setting is drawn on, read from the sources (the same way the placement tests read them): the Dock's and the
-    /// desktop's entry tables, else the page functions of `settings_view` with their marks.
     fn sub_of_title(title: &str) -> Option<Sub> {
-        if let Some(e) = crate::dock_page::entries().into_iter().find(|e| e.title == title) {
-            return Some(e.section.sub());
-        }
-        if crate::desktop_page::entries().iter().any(|e| e.title == title) {
-            return Some(Sub::Desktop);
-        }
         let src = include_str!("settings_view.rs");
         let names: Vec<(String, Sub)> = SUBS.iter().map(|i| (format!("{:?}", i.sub), i.sub)).collect();
         let by_name = |n: &str| names.iter().find(|(s, _)| s == n).map(|x| x.1);

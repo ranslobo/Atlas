@@ -27,15 +27,29 @@ export default function Cleanup(){
  const groups=useMemo(()=> (junk??[]).filter(c=>c.id!=='recycle-bin').sort((a,b)=>b.size-a.size),[junk]);
  const bin=junk?.find(c=>c.id==='recycle-bin');
  const all=useMemo(()=>groups.flatMap(rows),[groups]);
- const safe=()=>new Set(groups.filter(c=>c.safe).flatMap(rows).map(f=>f.key));
- useEffect(()=>{pick(safe());ask(null);open('');search('');move(0)},[groups]);
+ const safe=useMemo(()=>new Set(groups.filter(c=>c.safe).flatMap(rows).map(f=>f.key)),[groups]);
+ useEffect(()=>{pick(safe);ask(null);open('');search('');move(0)},[safe]);
  useEffect(()=>{if(confirm)dialog.current?.showModal();else dialog.current?.close()},[confirm]);
  const current=groups.find(c=>c.id===detail);
- const matching=useMemo(()=>current?rows(current).filter(f=>f.path.toLowerCase().includes(query.trim().toLowerCase())):all,[current,query,all]);
- const counts=groups.map(c=>rows(c).reduce((n,f)=>n+Number(selected.has(f.key)),0));
+ const filter=query.trim().toLowerCase();
+ const matching=useMemo(()=>{
+   if(!current)return all;
+   const files=rows(current);
+   return filter?files.filter(f=>f.path.toLowerCase().includes(filter)):files;
+ },[current,filter,all]);
+ // Progress updates and search keystrokes don't change the selection across categories.
+ const {counts,amount}=useMemo(()=>{
+   let amount=0;
+   const counts=groups.map(c=>{
+     let count=0;
+     for(const f of rows(c))if(selected.has(f.key)){count++;amount+=f.size}
+     return count;
+   });
+   return {counts,amount};
+ },[groups,selected]);
  const bytes=groups.reduce((n,c)=>n+c.size,0);
- const amount=all.reduce((n,f)=>n+(selected.has(f.key)?f.size:0),0);
- const active=matching.reduce((n,f)=>n+Number(selected.has(f.key)),0);
+ const active=useMemo(()=>matching===all?selected.size:
+   matching.reduce((n,f)=>n+Number(selected.has(f.key)),0),[all,matching,selected]);
  const busy=scanning||cleaning;
  const set=(files:typeof all,on:boolean)=>pick(old=>{const s=new Set(old);for(const f of files)if(on)s.add(f.key);else s.delete(f.key);return s});
  const go=(id:string)=>{open(id);move(0);search('');list.current?.scrollTo(0,0)};
@@ -48,7 +62,7 @@ export default function Cleanup(){
    window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
  },[matching,busy,confirm,current]);
  const scan=()=>{note('');go('');void smartScan()};
- const targets=!confirm?[]:confirm==='all'?all:all.filter(f=>selected.has(f.key));
+ const targets=useMemo(()=>confirm==='all'?all:confirm==='selected'?all.filter(f=>selected.has(f.key)):[],[confirm,all,selected]);
  const categories=groups.filter((c,i)=>confirm==='all'?c.count:counts[i]);
  const run=async()=>{
    const isBin=confirm==='bin';
@@ -80,7 +94,7 @@ export default function Cleanup(){
      <Check label="Select all files" total={matching.length} n={active} toggle={()=>set(matching,active!==matching.length)}/>
      <b>{current?num(matching.length)+' files':'Scan report'}</b>
      <button onClick={()=>set(matching,true)}>{query?'Select matches':'Select all'}</button>
-     {!current&&<button onClick={()=>pick(safe())}>Safe only</button>}
+     {!current&&<button onClick={()=>pick(safe)}>Safe only</button>}
      <button onClick={()=>set(matching,false)}>Clear selection</button>
     </div>
     <div className="ac-list" ref={list}>

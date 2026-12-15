@@ -7372,7 +7372,6 @@ dependencies = [
  "image",
  "log",
  "mail-parser",
- "memchr",
  "parking_lot",
  "png 0.18.1",
  "raw-window-handle",
@@ -7459,7 +7458,6 @@ dependencies = [
  "chardetng",
  "chrono",
  "encoding_rs",
- "log",
  "memchr",
  "parking_lot",
  "regex",
@@ -7570,7 +7568,6 @@ dependencies = [
  "filmcraft-time",
  "rayon",
  "rf-convert",
- "ureq",
  "windows 0.62.2",
 ]
 

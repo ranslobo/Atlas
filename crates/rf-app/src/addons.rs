@@ -1,7 +1,4 @@
-//! Add-ons: separate programs rustyfiles can install on the user's click and talk to (the first: HyperDownload, the download
-//! manager, `gelenmedya/hyperdownload`). An add-on is never code loaded into rustyfiles: it is a program of its own in its own
-//! folder, so its licence and its crashes stay apart.
-//!
+//! Add-ons run as separate programs, each in its own folder.
 //! WHERE THEY COME FROM. The list is `addons.json` in rustyfiles' own repository: each add-on's version and, for each processor,
 //! the URL of its zip (a GitHub release of the add-on's repository) and that zip's SHA-256. A zip whose SHA-256 is not the listed one
 //! is not installed. Nothing is downloaded until the user clicks Install or Update.
@@ -36,10 +33,6 @@ pub struct AddonInfo {
     /// One per processor: "x64", "arm64".
     #[serde(default)]
     pub files: std::collections::HashMap<String, FileRef>,
-    /// The add-on's browser extension for this version: a zip with the extension's files at its top (HyperDownload). It is loaded
-    /// by hand in the browser until it is in the stores; Settings puts the folder ready ([`install_extension`]).
-    #[serde(default)]
-    pub extension: Option<FileRef>,
     /// New and still settling (inalterm): the Add-ons page puts the "Experimental" pill next to its name.
     #[serde(default)]
     pub experimental: bool,
@@ -110,9 +103,13 @@ pub fn root() -> Option<PathBuf> {
     crate::settings::local_data_dir().map(|d| d.join("addons"))
 }
 
+fn allowed(id: &str) -> bool {
+    !id.eq_ignore_ascii_case("hyperdownload") && !id.eq_ignore_ascii_case("hypertask")
+}
+
 pub(crate) fn dir_of(id: &str) -> Option<PathBuf> {
     // (an id from the list becomes a folder name: only plain names)
-    (!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then(|| root().map(|r| r.join(id))).flatten()
+    (!id.is_empty() && allowed(id) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then(|| root().map(|r| r.join(id))).flatten()
 }
 
 /// Whether a version from the list may become a folder name: dotted numbers and letters (`1.2.0`, `0.3.0-beta.1`), nothing that
@@ -132,68 +129,8 @@ pub fn installed(id: &str) -> Option<Installed> {
     (valid_version(&i.version) && !i.exe.contains(['/', '\\', ':']) && d.join(&i.version).join(&i.exe).is_file()).then_some(i)
 }
 
-/// The folder name of an add-on's browser extension, beside its version folders.
+/// Keep existing browser data out of old-version cleanup.
 const EXTENSION_DIR: &str = "extension";
-
-/// Where the browser extension of `id` is unpacked. ONE place for every version: a browser remembers an extension loaded by hand
-/// by its folder, so the folder must not move when the add-on is updated.
-pub fn extension_dir(id: &str) -> Option<PathBuf> {
-    dir_of(id).map(|d| d.join(EXTENSION_DIR))
-}
-
-/// The version of the extension unpacked in `dir` (its manifest's "version"), when there is one.
-fn extension_version_in(dir: &Path) -> Option<String> {
-    let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(EXTENSION_DIR).join("manifest.json")).ok()?).ok()?;
-    manifest.get("version")?.as_str().map(str::to_string)
-}
-
-/// The version of `id`'s extension that is unpacked, when one is.
-pub fn extension_version(id: &str) -> Option<String> {
-    extension_version_in(&dir_of(id)?)
-}
-
-/// Brings `file` (the extension's zip), checks its SHA-256 and unpacks it into `dir`'s extension folder, in place of what was
-/// there. Gives the folder. A zip that is not the listed one, or that has no manifest.json at its top, changes nothing.
-fn unpack_extension(dir: &Path, file: &FileRef, cancelled: &dyn Fn() -> bool) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let zip = dir.join(".extension.zip");
-    let sha = match download(&file.url, &zip, file.size, &|_| {}, cancelled) {
-        Ok(s) => s,
-        Err(e) => {
-            let _ = std::fs::remove_file(&zip);
-            return Err(e);
-        }
-    };
-    if !sha.eq_ignore_ascii_case(file.sha256.trim()) {
-        let _ = std::fs::remove_file(&zip);
-        return Err("the download is not the file the list names (its SHA-256 differs): it was not unpacked".into());
-    }
-    let staging = dir.join(".extension.tmp");
-    let _ = std::fs::remove_dir_all(&staging);
-    let unpacked = rf_archive::extract(&zip, &staging, &mut |_| {}, cancelled);
-    let _ = std::fs::remove_file(&zip);
-    if let Err(e) = unpacked {
-        let _ = std::fs::remove_dir_all(&staging);
-        return Err(e.to_string());
-    }
-    if !staging.join("manifest.json").is_file() {
-        let _ = std::fs::remove_dir_all(&staging);
-        return Err("manifest.json is not at the top of the extension's zip".into());
-    }
-    let target = dir.join(EXTENSION_DIR);
-    if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
-    }
-    std::fs::rename(&staging, &target).map_err(|e| e.to_string())?;
-    Ok(target)
-}
-
-/// Puts the browser extension of `info` ready in its folder ([`extension_dir`]): downloaded, checked, unpacked. Blocking.
-pub fn install_extension(info: &AddonInfo, cancelled: &dyn Fn() -> bool) -> Result<PathBuf, String> {
-    let file = info.extension.as_ref().ok_or_else(|| format!("{} has no browser extension in the list", info.name))?;
-    let dir = dir_of(&info.id).ok_or("no folder for add-ons")?;
-    unpack_extension(&dir, file, cancelled)
-}
 
 /// The installed program of `id`.
 pub fn program(id: &str) -> Option<PathBuf> {
@@ -280,7 +217,13 @@ fn proxy_url(server: &str) -> Option<String> {
 /// Reads the list (blocking: call it off the UI thread).
 pub fn fetch_manifest() -> Result<Manifest, String> {
     let from = std::env::var("RUSTYFILES_ADDONS_MANIFEST").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| MANIFEST_URL.to_string());
-    serde_json::from_slice(&read_source(&from)?).map_err(|e| e.to_string())
+    parse_manifest(&read_source(&from)?)
+}
+
+fn parse_manifest(bytes: &[u8]) -> Result<Manifest, String> {
+    let mut list: Manifest = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    list.addons.retain(|addon| allowed(&addon.id));
+    Ok(list)
 }
 
 /// The bytes of a list (a URL, or for testing a file path), at most 1 MB. Blocking. Shared with the themes list.
@@ -483,14 +426,6 @@ pub fn install(info: &AddonInfo, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn
             }
         }
     }
-    // an extension put ready before goes with the program's version (in the same folder, so the browser keeps it)
-    if extension_version_in(&dir).is_some()
-        && info.extension.is_some()
-        && let Err(e) = install_extension(info, cancelled)
-    {
-        log::warn!("add-on {}: its browser extension was not brought up to {}: {e}", info.id, info.version);
-    }
-    CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Ok(now)
 }
 
@@ -498,12 +433,9 @@ pub fn install(info: &AddonInfo, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn
 pub fn remove(id: &str) -> Result<(), String> {
     let dir = dir_of(id).ok_or("no folder for add-ons")?;
     let r = std::fs::remove_dir_all(&dir).map_err(|e| e.to_string());
-    CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     r
 }
 
-/// Bumped when an add-on was installed, updated or removed: what shows an add-on's place (the sidebar's HyperDownload row) looks again.
-pub static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[cfg(test)]
 mod tests {
@@ -604,47 +536,6 @@ mod tests {
         (url, hits)
     }
 
-    /// The browser extension's zip is checked, unpacked into ONE folder that stays, and a second one replaces the first in place.
-    #[test]
-    fn the_extension_is_unpacked_into_a_folder_that_stays() {
-        let base = scratch_file("extension");
-        let _ = std::fs::remove_dir_all(&base);
-        let make = |version: &str| -> FileRef {
-            let src = base.join(format!("src-{version}"));
-            std::fs::create_dir_all(&src).unwrap();
-            std::fs::write(src.join("manifest.json"), format!("{{\"manifest_version\": 3, \"version\": \"{version}\"}}")).unwrap();
-            std::fs::write(src.join("background.js"), b"// nothing").unwrap();
-            let zip = base.join(format!("ext-{version}.zip"));
-            rf_archive::compress(&[src.join("manifest.json"), src.join("background.js")], &zip, rf_archive::Format::Zip, 5, &mut |_| {}, &|| false).unwrap();
-            let bytes = std::fs::read(&zip).unwrap();
-            FileRef { url: zip.to_string_lossy().into_owned(), sha256: sha_of(&bytes), size: bytes.len() as u64 }
-        };
-        let dir = base.join("addon");
-        let first = unpack_extension(&dir, &make("0.1.0"), &|| false).unwrap();
-        assert_eq!(first, dir.join("extension"));
-        assert!(first.join("background.js").is_file());
-        assert_eq!(extension_version_in(&dir).as_deref(), Some("0.1.0"));
-        // the next version lands in the same folder
-        let second = unpack_extension(&dir, &make("0.2.0"), &|| false).unwrap();
-        assert_eq!(second, first);
-        assert_eq!(extension_version_in(&dir).as_deref(), Some("0.2.0"));
-        // a zip that is not the listed one changes nothing
-        let mut wrong = make("0.3.0");
-        wrong.sha256 = "00".repeat(32);
-        assert!(unpack_extension(&dir, &wrong, &|| false).is_err());
-        assert_eq!(extension_version_in(&dir).as_deref(), Some("0.2.0"));
-        assert!(!dir.join(".extension.zip").exists() && !dir.join(".extension.tmp").exists());
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn the_list_may_name_an_extension_and_an_older_list_has_none() {
-        let with: Manifest = serde_json::from_str(r#"{"addons":[{"id":"x","name":"X","version":"1.0.0","license":"MIT","source":"","files":{},"extension":{"url":"https://example.com/e.zip","sha256":"ab"}}]}"#).unwrap();
-        assert_eq!(with.addons[0].extension.as_ref().map(|e| e.url.as_str()), Some("https://example.com/e.zip"));
-        let without: Manifest = serde_json::from_str(r#"{"addons":[{"id":"x","name":"X","version":"1.0.0","license":"MIT","source":"","files":{}}]}"#).unwrap();
-        assert!(without.addons[0].extension.is_none());
-    }
-
     fn sha_of(bytes: &[u8]) -> String {
         Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
     }
@@ -717,9 +608,21 @@ mod tests {
     }
 
     #[test]
+    fn old_catalog_does_not_restore_retired_addons() {
+        let catalog = br#"{"addons":[
+            {"id":"HyperTask","name":"Task","version":"1","license":"MIT","source":"x","files":{}},
+            {"id":"hyperdownload","name":"Downloads","version":"1","license":"MIT","source":"x","files":{},"extension":{}},
+            {"id":"inalterm","name":"Terminal","version":"1","license":"MIT","source":"x","files":{}}
+        ]}"#;
+        let list = parse_manifest(catalog).unwrap();
+        assert_eq!(list.addons.len(), 1);
+        assert_eq!(list.addons[0].id, "inalterm");
+    }
+
+    #[test]
     fn a_list_is_read_and_the_machines_file_is_picked() {
         let m: Manifest = serde_json::from_str(
-            r#"{"addons":[{"id":"hyperdownload","name":"HyperDownload","version":"0.1.0","license":"MIT","source":"https://github.com/gelenmedya/hyperdownload",
+            r#"{"addons":[{"id":"demo","name":"Demo","version":"0.1.0","license":"MIT","source":"https://example.com/demo",
                "files":{"x64":{"url":"https://x/a-x64.zip","sha256":"ab","size":10},"arm64":{"url":"https://x/a-arm64.zip","sha256":"cd"}}}]}"#,
         )
         .unwrap();
@@ -744,7 +647,7 @@ mod tests {
         let zip = tmp.join("demo.zip");
         rf_archive::compress(&[src.join("demo.exe")], &zip, rf_archive::Format::Zip, 5, &mut |_| {}, &|| false).unwrap();
         let sha: String = Sha256::digest(std::fs::read(&zip).unwrap()).iter().map(|b| format!("{b:02x}")).collect();
-        let mut info = AddonInfo { id: "demo".into(), name: "Demo".into(), version: "0.1.0".into(), license: "MIT".into(), source: String::new(), extension: None, files: Default::default(), experimental: false, by: None, author: None, icon: None };
+        let mut info = AddonInfo { id: "demo".into(), name: "Demo".into(), version: "0.1.0".into(), license: "MIT".into(), source: String::new(), files: Default::default(), experimental: false, by: None, author: None, icon: None };
         info.files.insert(arch().into(), FileRef { url: zip.display().to_string(), sha256: "00".into(), size: 0 });
         let err = install(&info, &|_, _| {}, &|| false).unwrap_err();
         assert!(err.contains("SHA-256"), "{err}");

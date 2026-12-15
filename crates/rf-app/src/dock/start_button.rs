@@ -489,8 +489,7 @@ impl StartButton {
 
 /// The logo for the diagonals' `frames` at the dock's size `k` on a screen of `scale_factor` device px per logical px, on a glass of
 /// lightness `light`: four squares of the gradient placed by [`layout`] in a box of a fixed size.
-/// `snow`: the New Year's snow on the two top squares (`seasonal.rs`), which moves with them.
-pub fn logo(frames: [Frame; DIAGONALS], k: f32, scale_factor: f32, light: f32, snow: bool) -> impl IntoElement {
+pub fn logo(frames: [Frame; DIAGONALS], k: f32, scale_factor: f32, light: f32) -> impl IntoElement {
     let (side, placed, rest) = layout(frames, k, scale_factor);
     let logical = move |device: f32| px(device / scale_factor);
     let radius = px(CORNER * k);
@@ -510,12 +509,7 @@ pub fn logo(frames: [Frame; DIAGONALS], k: f32, scale_factor: f32, light: f32, s
                 .bg(linear_gradient(135., linear_color_stop(rgb(from), STOP_START), linear_color_stop(rgb(to), STOP_END))),
         );
     }
-    let caps = if snow {
-        placed[..2].iter().map(|p| crate::seasonal::snow_on_square(f32::from(logical(p.x as f32)), f32::from(logical(p.y as f32)), f32::from(logical(p.side as f32)), light < 0.5)).collect()
-    } else {
-        Vec::new()
-    };
-    div().relative().flex_none().size(logical(side as f32)).children(squares).children(caps)
+    div().relative().flex_none().size(logical(side as f32)).children(squares)
 }
 
 const MAX_START_ICON_BYTES: u64 = 16 * 1024 * 1024;

@@ -1147,7 +1147,8 @@ pub struct Settings {
     /// dragged (issue 284: "I kept trying to drag the middle divider, but I cannot"). 0.5 is the middle.
     pub dual_pane_split: f32,
     pub menu: MenuPrefs,
-    /// The conversion dialogs' kept rows, by family and format ("picture:JPEG"): see `convert_defaults`.
+    /// Retained so older settings round-trip without losing saved conversion choices.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub convert_defaults: std::collections::BTreeMap<String, Vec<usize>>,
     pub smooth_scroll: bool,
 
@@ -1260,18 +1261,6 @@ pub struct Settings {
     /// the current font size is too large". It sets the windows' base size, which the texts are measured in.
     #[serde(skip_serializing_if = "is_hundred")]
     pub text_percent: u16,
-    /// The season's decorations (the New Year's: snow on the Dock's islands, ice on the search fields), drawn only while the season an
-    /// update turned on holds (`seasonal::SEASON`). Off by default (2026-12-13: a look that changes by itself should be asked for):
-    /// while a season holds, a notice strip offers it once (`notices`). Settings > General > Seasonal.
-    pub seasonal_decor: bool,
-    /// No longer read: the first day of the season whose Windows notification was sent ("2026-12-10"). Kept so that files that carry it
-    /// load as they are.
-    pub seasonal_notice: String,
-    /// The first day of the season whose notice strip (`notices`) was answered. `seasonal_notice` stamped a Windows notification that
-    /// was not seen in shell mode, so the strip has a stamp of its own.
-    pub seasonal_strip_seen: String,
-    /// The decorations were turned off once in every file (`migrate`, 2026-12-14).
-    pub seasonal_reset_done: bool,
     pub show_toolbar: bool,
     pub show_statusbar: bool,
     /// Show the combined duration of selected video/audio files in the status bar. Off by default.
@@ -1436,23 +1425,17 @@ pub struct Settings {
     /// Videos apart from the pins, as Explorer listed them under "This PC" before Windows 11 put them with the pins. Each is where
     /// Windows has it now (a folder moved to another drive or into a sync folder too). Off by default; the pins stay as they are.
     pub sidebar_user_folders: bool,
-    /// HyperDownload's row stands with the pinned folders, at the top of the sidebar, instead of above the Recycle Bin.
-    pub hd_pinned_top: bool,
-    /// HyperDownload's page opens in its own window, not in a tab (off; Discord, 2026-12-09: "opens hyperdownload in a separate window,
-    /// which could then be enabled or disabled as needed").
-    pub hd_own_window: bool,
     /// Legacy switch migrated into `sidebar_recycle_place = "list"` on load; kept so older files still read cleanly.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sidebar_bin_in_list: bool,
     /// Where the Recycle Bin sits in the sidebar: at the bottom above Settings, in the scrollable list under tags
-    /// (with HyperDownload), or among the pinned folders (PR 847).
+    /// or among pinned folders.
     #[serde(skip_serializing_if = "SidebarRecyclePlace::is_bottom")]
     pub sidebar_recycle_place: SidebarRecyclePlace,
-    /// Position among pinned folders when `sidebar_recycle_place == Pinned`; absent means the bottom, including after HyperDownload.
+    /// Position in pinned folders; an absent position places it last.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recycle_pin_position: Option<usize>,
-    /// A newer version of an installed add-on is installed by itself, once HyperDownload is not downloading anything (the user,
-    /// 2026-12-08). Off: the status bar says it is there and one click installs it.
+    /// Automatically install available add-on updates instead of showing a status bar notice.
     pub addons_auto_update: bool,
     /// Each drive in the sidebar says how much of it is used, in numbers ("238 GB / 500 GB"), under its bar. Issue 167.
     pub sidebar_drive_space: bool,
@@ -1669,9 +1652,6 @@ pub struct Settings {
     /// A thin "Show desktop" strip at the right end of the primary monitor's right island, after the bell, as on Windows' taskbar (off;
     /// issue 127).
     pub dock_show_desktop: bool,
-    /// Task Manager from the Dock (the menu of a right click on an island's empty glass, Start) is the HyperTask add-on when it is
-    /// installed, not Windows' own (off; issue 1096).
-    pub dock_hypertask: bool,
     /// The Dock's clock shows the seconds, and is then drawn again every second (off by default).
     pub dock_clock_seconds: bool,
     /// The battery button shows the percentage under its symbol, and both take a colour when it runs low or charges (off). A user
@@ -1816,12 +1796,6 @@ pub struct Settings {
     /// (off: the dock's shell hook drops that flight, as since 1.1.6; Discord, 2026-12-10: "app windows lose their transitions").
     /// See `shell/taskbar_hide.rs`.
     pub dock_minimize_flight: bool,
-    /// Every screen snip is also saved to Pictures\Screenshots without asking (off: it is only copied to the clipboard, and the
-    /// notice's Kaydet button saves it by hand). See `snip/`.
-    pub snip_autosave: bool,
-    /// A short sound when a snip is taken (on: the user, 2026-12-15, "there is still no sound when I snip"; it can be turned off).
-    /// See `snip/` and `rf_win::sound::shutter`.
-    pub snip_sound: bool,
     /// Set once a build with the one switch has read the file (`dock/parts.rs`, FILES FROM BEFORE). While the file does not have it and
     /// has the dock on, the parts it does not name are held off (see [`Settings::migrate`]); the first save writes it, together with the
     /// held values, so that the hold survives the marker.
@@ -1867,8 +1841,6 @@ pub struct Settings {
     pub ferry_name: String,
     /// Where received files go; empty: the Downloads folder.
     pub ferry_inbox: String,
-    /// Where HyperDownload puts what the browsers hand it; empty: the Downloads folder (HyperDownload issues 1 and 3).
-    pub hd_downloads: String,
     /// Files from a trusted device are taken without asking, into the folder above (on).
     pub ferry_auto_accept_trusted: bool,
 }
@@ -1912,7 +1884,7 @@ pub enum SidebarRecyclePlace {
     /// At the bottom of the sidebar, above Settings, staying put while the list scrolls.
     #[default]
     Bottom,
-    /// In the scrollable sidebar list, under the tags (HyperDownload moves there with it unless pinned).
+    /// In the scrollable sidebar list, under the tags.
     List,
     /// Among the pinned folders at the top of the sidebar, reorderable.
     Pinned,
@@ -2089,10 +2061,6 @@ impl Default for Settings {
             cursor_shake: false,
             font: None,
             text_percent: 100,
-            seasonal_decor: false,
-            seasonal_notice: String::new(),
-            seasonal_strip_seen: String::new(),
-            seasonal_reset_done: false,
             show_toolbar: true,
             show_statusbar: true,
             statusbar_media_duration: false,
@@ -2168,8 +2136,6 @@ impl Default for Settings {
             thumb_disk_mb: None,
             show_libraries: false,
             sidebar_user_folders: false,
-            hd_pinned_top: false,
-            hd_own_window: false,
             sidebar_bin_in_list: false,
             sidebar_recycle_place: SidebarRecyclePlace::Bottom,
             recycle_pin_position: None,
@@ -2255,7 +2221,6 @@ impl Default for Settings {
             dock_icon_shadow: false,
             dock_performance: false,
             dock_show_desktop: false,
-            dock_hypertask: false,
             dock_clock_seconds: false,
             dock_battery_level: false,
             dock_labels: false,
@@ -2309,8 +2274,6 @@ impl Default for Settings {
             shell_taskbar_fully_hidden: false,
             shell_volume_keys: true,
             dock_minimize_flight: false,
-            snip_autosave: false,
-            snip_sound: true,
             dock_one_switch: false,
             parts_unnamed_in_old_file: Vec::new(),
             desktop_icon_this_pc: Default::default(),
@@ -2328,7 +2291,6 @@ impl Default for Settings {
             ferry_visibility: FerryVisibility::Trusted,
             ferry_name: String::new(),
             ferry_inbox: String::new(),
-            hd_downloads: String::new(),
             ferry_auto_accept_trusted: true,
         }
     }
@@ -2369,12 +2331,6 @@ static WINDOWS_PLACEHOLDER_ICONS: AtomicU8 = AtomicU8::new(0);
 static SOLID_CLEARTYPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static EXPLORER_METRICS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static COMPACT_MENUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static DOCK_ON_RIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// The Dock stands on the screen's right edge: its islands are top, middle and bottom (the texts that name them follow).
-pub fn dock_on_right() -> bool {
-    DOCK_ON_RIGHT.load(Ordering::Relaxed)
-}
 static COMMAND_BAR_HEIGHT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 static TEXT_PERCENT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(100);
 /// The chosen material is one a Windows without materials can still give the MAIN window (Acrylic, HyperGlass): see
@@ -2383,13 +2339,6 @@ static MAIN_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 
 static ANIM: AtomicU8 = AtomicU8::new(0);
 static FOLDER_ANIM: AtomicU8 = AtomicU8::new(0);
-
-/// [`Settings::dock_hypertask`], read by the Dock's actions (where there is no `App`).
-static DOCK_HYPERTASK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn dock_hypertask() -> bool {
-    DOCK_HYPERTASK.load(Ordering::Relaxed)
-}
 
 /// [`Settings::scrollbar_always`], for the scrollbars' mode (`folder_view::scrollbar_mode`).
 pub static SCROLLBAR_ALWAYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -2494,20 +2443,9 @@ pub fn materials_available() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *V.get_or_init(|| std::env::var_os("RUSTYFILES_NO_BACKDROP").is_none() && rf_win::osver::system_backdrops())
 }
+// The native Mica and Acrylic options are independent of the retired HyperGlass engine.
+pub fn glass_available() -> bool { false }
 
-/// Whether rustyfiles's own HyperGlass (D3D11 + DirectComposition) may attach to the dock and glass popups.
-/// Unlike Windows's Mica and Acrylic (`materials_available`, Windows 11 22H2+), HyperGlass does not use
-/// `DWMWA_SYSTEMBACKDROP_TYPE` and runs on Windows 10 via Desktop Duplication (as the main window already
-/// does, issue 78). `RUSTYFILES_NO_BACKDROP=1` still turns it off for testing the plain fallback.
-pub fn glass_available() -> bool {
-    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *V.get_or_init(|| glass_available_for(std::env::var_os("RUSTYFILES_NO_BACKDROP").is_some()))
-}
-
-/// Pure check behind [`glass_available`].
-fn glass_available_for(no_backdrop_env: bool) -> bool {
-    !no_backdrop_env
-}
 
 /// How strongly the app's own washes lie over the glass, 0..=100 (Settings > HyperGlass > Surface wash).
 pub fn hg_surface() -> u8 {
@@ -2728,6 +2666,10 @@ impl Settings {
 
     /// Brings settings written by older versions up to date.
     fn migrate(&mut self) {
+        // Older profiles can still request the retired desktop and glass effects.
+        self.dock_enabled = false;
+        if self.backdrop == BackdropPref::Glass { self.backdrop = BackdropPref::Mica; }
+        if self.menu_material == MenuMaterial::Glass { self.menu_material = MenuMaterial::Automatic; }
         // older files: "restore_session = false" means "start with a new tab"
         if !self.restore_session && self.startup == StartupPref::Continue {
             self.startup = StartupPref::NewTab;
@@ -2782,12 +2724,6 @@ impl Settings {
             self.dock_one_switch = true;
         }
         self.parts_unnamed_in_old_file.clear();
-        // The New Year's decorations are off for everyone (2026-12-14): whoever had turned them on, from the strip that offered them or
-        // from Settings, finds them off once; turned on again in Settings, they stay on.
-        if !self.seasonal_reset_done {
-            self.seasonal_decor = false;
-            self.seasonal_reset_done = true;
-        }
     }
 
     /// Field by field: a value this version doesn't understand (a newer build's theme, a
@@ -2914,14 +2850,12 @@ impl Settings {
         COMPACT_MENUS.store(self.windows_file_explorer_theme && self.compact_menus, Ordering::Relaxed);
         TEXT_PERCENT.store(self.text_percent, Ordering::Relaxed);
         COMMAND_BAR_HEIGHT.store(self.command_bar_height, Ordering::Relaxed);
-        DOCK_ON_RIGHT.store(self.dock_position == DockPosition::Right, Ordering::Relaxed);
         MAIN_ONLY.store(main_window_only(self.backdrop), Ordering::Relaxed);
         // (the Dock's performance mode: no motion in the Dock's process, whatever the app's own setting)
         let dock_still = self.dock_performance && crate::background::DOCK_PROCESS.load(Ordering::Relaxed);
         ANIM.store(if dock_still { AnimPref::Off as u8 } else { self.animations as u8 }, Ordering::Relaxed);
         FOLDER_ANIM.store(self.folder_animations.to_u8(), Ordering::Relaxed);
         SCROLLBAR_ALWAYS.store(self.scrollbar_always, Ordering::Relaxed);
-        DOCK_HYPERTASK.store(self.dock_hypertask, Ordering::Relaxed);
         // HyperGlass: the engine redraws every glass window once when the look changes, and does nothing for the same look again
         HG_SURFACE.store(self.hg_surface.min(100), Ordering::Relaxed);
         rf_win::glass::set_look(self.hyperglass_look());
@@ -3208,17 +3142,6 @@ mod tests {
         assert_eq!(renderer_mode(P::Gpu, true), M::Gpu);
         assert_eq!(renderer_mode(P::Gpu, false), M::Gpu);
         assert_eq!(renderer_mode(P::Cpu, false), M::Cpu);
-    }
-
-    #[test]
-    fn the_new_years_decorations_are_turned_off_once() {
-        let mut s = super::Settings::parse_lenient("seasonal_decor = true\n").unwrap();
-        s.migrate();
-        assert!(!s.seasonal_decor && s.seasonal_reset_done);
-        // turned on again afterwards, they stay on
-        let mut s = super::Settings::parse_lenient("seasonal_decor = true\nseasonal_reset_done = true\n").unwrap();
-        s.migrate();
-        assert!(s.seasonal_decor);
     }
 
     #[test]
@@ -4122,9 +4045,16 @@ dock_own_notifications = 3
     }
 
     #[test]
-    fn glass_availability_only_depends_on_the_no_backdrop_override() {
-        assert!(super::glass_available_for(false));
-        assert!(!super::glass_available_for(true));
+    fn atlas_migrates_retired_appearance_and_keeps_folder_settings() {
+        let old = Settings::parse_migrated("dock_enabled = true\ndock_hypertask = true\nseasonal_decor = true\nsnip_sound = true\ncursor_blur = true\nbackdrop = \"glass\"\nmenu_material = \"glass\"\nshow_hidden = true").unwrap();
+        assert!(!old.dock_enabled && old.show_hidden && old.cursor_blur);
+        let saved = toml::to_string(&old).unwrap();
+        for key in ["dock_hypertask", "seasonal_decor", "snip_sound"] {
+            assert!(!saved.contains(key), "{key} should not be written back");
+        }
+        assert_eq!(old.backdrop, super::BackdropPref::Mica);
+        assert_eq!(old.menu_material, super::MenuMaterial::Automatic);
+        assert!(!super::glass_available());
     }
 
     #[test]

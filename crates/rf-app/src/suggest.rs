@@ -19,15 +19,13 @@ pub enum Tip {
     Archives,
     /// Disk usage walked a hard disk whose file table the administrator switch would have read.
     Admin,
-    /// After some days of use: the Dock.
-    Dock,
     /// Running in the background is off (a settings file from before 1.2.0 keeps it off): every window is a start from scratch, and
     /// a folder takes several times as long to open (the user, 2026-12-11: people who have it off must hear that it is faster on).
     Background,
 }
 
 impl Tip {
-    pub const ALL: [Tip; 6] = [Tip::FileManager, Tip::CatchExplorer, Tip::Archives, Tip::Admin, Tip::Dock, Tip::Background];
+    pub const ALL: [Tip; 5] = [Tip::FileManager, Tip::CatchExplorer, Tip::Archives, Tip::Admin, Tip::Background];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -35,7 +33,6 @@ impl Tip {
             Tip::CatchExplorer => "catch-explorer",
             Tip::Archives => "archives",
             Tip::Admin => "admin",
-            Tip::Dock => "dock",
             Tip::Background => "background",
         }
     }
@@ -65,7 +62,6 @@ fn settled(t: Tip, s: &Settings, f: &Facts) -> bool {
             Tip::CatchExplorer => s.catch_explorer_windows,
             Tip::Archives => s.quick_setup_clicked.iter().any(|k| k == "archives"),
             Tip::Admin => f.admin,
-            Tip::Dock => s.dock_enabled,
             Tip::Background => s.run_in_background,
         }
 }
@@ -98,7 +94,6 @@ pub fn due(s: &Settings, f: &Facts) -> Option<Tip> {
     } else {
         after(Tip::FileManager, 2)
     }
-    .or_else(|| if s.starts >= 10 { after(Tip::Dock, 3) } else { None })
 }
 
 /// Something on screen showed that a tip would help: it waits for its turn (once).
@@ -154,8 +149,6 @@ mod tests {
         assert_eq!(due(&used_for(2, 5), &f), Some(Tip::CatchExplorer), "folders open here: the Explorer windows next");
         let mut s = used_for(3, 12);
         s.catch_explorer_windows = true;
-        assert_eq!(due(&s, &f), Some(Tip::Dock));
-        s.dock_enabled = true;
         assert_eq!(due(&s, &f), None, "everything is on");
     }
 
@@ -165,7 +158,7 @@ mod tests {
         assert_eq!(due(&s, &at(NOW)), Some(Tip::FileManager));
         answered(Tip::FileManager, &mut s, NOW);
         assert_eq!(due(&s, &at(NOW + DAY_MS / 2)), None, "one a day");
-        assert_eq!(due(&s, &at(NOW + DAY_MS)), Some(Tip::Dock), "the file manager is not offered again");
+        assert_ne!(due(&s, &at(NOW + DAY_MS)), Some(Tip::FileManager));
     }
 
     #[test]
@@ -203,7 +196,7 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::settings::{self, BackdropPref};
+use crate::settings;
 use crate::t;
 use crate::theme::{self, Palette};
 
@@ -212,8 +205,6 @@ use crate::theme::{self, Palette};
 enum Item {
     FileManager,
     CatchExplorer,
-    Dock,
-    Glass,
     Archives,
     Dialogs,
     Background,
@@ -221,11 +212,9 @@ enum Item {
     Admin,
 }
 
-const ITEMS: [Item; 9] = [
+const ITEMS: [Item; 7] = [
     Item::FileManager,
     Item::CatchExplorer,
-    Item::Dock,
-    Item::Glass,
     Item::Archives,
     Item::Dialogs,
     Item::Background,
@@ -292,8 +281,6 @@ impl Item {
                 t!("Explorer pencerelerini yakala"),
                 t!("Explorer'da açılan bir klasör, onu kim açmış olursa olsun rustyfiles'ta açılır"),
             ),
-            Item::Dock => (L::PanelBottom, t!("Dock"), t!("Görev çubuğu yerine Başlat, uygulamalar, tepsi ve saat; tek anahtarla kapanır")),
-            Item::Glass => (L::Sparkles, "HyperGlass", t!("Pencerelerin arkası cam gibi buzlu görünür")),
             Item::Archives => (
                 L::FileArchive,
                 t!("Arşivler rustyfiles'ta açılsın"),
@@ -323,8 +310,6 @@ impl Item {
         match self {
             Item::FileManager => n.file_manager,
             Item::CatchExplorer => s.catch_explorer_windows,
-            Item::Dock => s.dock_enabled,
-            Item::Glass => s.backdrop == BackdropPref::Glass,
             Item::Archives => s.quick_setup_clicked.iter().any(|k| k == "archives"),
             Item::Dialogs => n.dialogs,
             Item::Background => s.run_in_background,
@@ -368,16 +353,6 @@ fn turn(item: Item, on: bool, cx: &mut App) {
             crate::DEFAULT_FM.store(rf_win::default_fm::is_enabled(classes), Relaxed);
         }),
         Item::CatchExplorer => settings::update(cx, |s| s.catch_explorer_windows = on),
-        Item::Dock => settings::update(cx, |s| s.dock_enabled = on),
-        Item::Glass => settings::update(cx, |s| {
-            s.backdrop = if on {
-                BackdropPref::Glass
-            } else if settings::materials_available() {
-                BackdropPref::Mica
-            } else {
-                BackdropPref::Solid
-            }
-        }),
         Item::Archives => {
             std::thread::spawn(open_default_apps);
             settings::update(cx, |s| {
@@ -506,7 +481,6 @@ impl Tip {
                 t!("Bu sabit diskte Disk kullanımı çok daha hızlı çıkabilir. Yönetici izni gereken özellikleri açarsanız Windows bir kez sorar."),
                 t!("Aç"),
             ),
-            Tip::Dock => (L::PanelBottom, t!("rustyfiles Dock'unu denemek ister misiniz? Görev çubuğunun yerine geçer, tek anahtarla kapanır."), t!("Dene")),
             Tip::Background => (
                 L::Zap,
                 t!("Arka planda çalışma kapalı. Atlas her pencere için yeniden başlar."),
@@ -521,7 +495,6 @@ impl Tip {
             Tip::CatchExplorer => turn(Item::CatchExplorer, true, cx),
             Tip::Archives => turn(Item::Archives, true, cx),
             Tip::Admin => turn(Item::Admin, true, cx),
-            Tip::Dock => turn(Item::Dock, true, cx),
             Tip::Background => turn(Item::Background, true, cx),
         }
     }

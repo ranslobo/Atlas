@@ -29,6 +29,7 @@
 //! of reading it, are in `parts_status.rs`.
 
 use crate::settings::Settings;
+#[cfg(test)]
 use crate::t;
 
 /// One of the things the one switch starts besides the islands.
@@ -76,6 +77,7 @@ impl Part {
         }
     }
 
+    #[cfg(test)]
     pub fn from_token(token: &str) -> Option<Part> {
         Part::ALL.into_iter().find(|p| p.token() == token)
     }
@@ -109,6 +111,7 @@ impl Part {
     }
 
     /// What the part is called in a sentence ("... holds off: Windows tuşu, Alt+Tab").
+    #[cfg(test)]
     pub fn label(self) -> &'static str {
         match self {
             Part::Desktop => t!("masaüstü"),
@@ -148,12 +151,14 @@ pub fn run_flags(s: &Settings) -> [bool; 6] {
 }
 
 /// The parts the file holds off (own value false), whether or not the switch is on.
+#[cfg(test)]
 pub fn held_off(s: &Settings) -> Vec<Part> {
     Part::ALL.into_iter().filter(|p| !p.own_value(s)).collect()
 }
 
 /// "Hepsini aç": every override cleared, so every part follows the switch (the desktop too: the button is shown for a file that
 /// holds parts off from before the one switch, and one press has to give the whole dock).
+#[cfg(test)]
 pub fn clear_overrides(s: &mut Settings) {
     for p in Part::ALL {
         p.set_own_value(s, true);
@@ -162,6 +167,7 @@ pub fn clear_overrides(s: &mut Settings) {
 
 /// The one line the Dock page shows when the file holds parts off, or `None` when it holds none. Shown only while the switch is on:
 /// with the dock off nothing runs either way, and the line is for the moment the user turns it on.
+#[cfg(test)]
 pub fn held_off_line(s: &Settings) -> Option<String> {
     // (the desktop has its own switch on the Masaüstü page: a desktop that is off is a choice, not a thing to report)
     let held: Vec<Part> = held_off(s).into_iter().filter(|p| *p != Part::Desktop).collect();
@@ -174,31 +180,37 @@ pub fn held_off_line(s: &Settings) -> Option<String> {
 
 // ---------------------------------------------------------------- the texts of the one switch
 
+#[cfg(test)]
 pub fn switch_title() -> &'static str {
     t!("rustyfiles Dock'unu kullan")
 }
 
 /// What the one switch does, one short line each (the Settings search reads it, so the old names are in it: masaüstü, görev çubuğu,
 /// tepsi, Windows tuşu, Alt+Tab).
+#[cfg(test)]
 pub fn switch_description() -> &'static str {
     t!("Başlat, arama ve denetim merkeziyle ekranın altında üç yüzen ada.\nKendi masaüstümüz (duvar kâğıdı ve simgeler), Explorer'ınkinin üstünde.\nProgramların tepsi simgeleri Dock'ta.\nDock çalıştığı sürece Windows görev çubuğu gizlenir; Dock durunca geri gelir.\nWindows tuşu ve Alt+Tab, Windows'unkini değil rustyfiles'ınkini açar.")
 }
 
 /// The warning about the keyboard hook, under the switch.
+#[cfg(test)]
 pub fn keyboard_warning() -> &'static str {
     t!("Windows tuşu ve Alt+Tab için klavye, sistem genelinde bir kancayla dinlenir; yalnızca Windows tuşuna tek başına basmaya (ve Windows tuşuyla E ya da D'ye) ve Alt+Tab'a (açıkken Sekme, oklar, Enter, Esc ve Alt'ı bırakmaya da) bakılır, başka hiçbir tuşu saklamaz, kaydetmez ya da başka yere göndermez. Windows'un kendi Başlat menüsü ve öndeki programın menü çubuğu açılmasın diye tek bir görünmez, hiçbir şey yapmayan tuş gönderilir. Explorer kabuk değilken Win+E bir rustyfiles penceresi açar, Win+D masaüstünü gösterir; Windows tuşlu diğer kısayollara dokunulmaz. rustyfiles durursa ya da takılırsa Windows eski davranışına döner.")
 }
 
 /// The warning about the taskbar, under the switch.
+#[cfg(test)]
 pub fn taskbar_warning() -> &'static str {
     t!("Windows'un hiçbir görev çubuğu ayarı değiştirilmez. Görev çubuğu, Dock durunca geri gelir. Dock beklenmedik biçimde ölürse küçük bir yardımcı program (rustyfiles-shellguard.exe) onu bir iki saniye içinde geri getirir; yardımcı çalışmıyorsa görev çubuğu hiç gizlenmez.")
 }
 
 /// The line on the Masaüstü page: the desktop has no switch of its own.
+#[cfg(test)]
 pub fn desktop_comes_with_the_dock() -> &'static str {
     t!("Masaüstü Dock'la birlikte gelir: açıp kapatmak için Dock sayfasındaki Dock anahtarı kullanılır. Burada yalnızca masaüstünün kendi seçimleri vardır.")
 }
 
+#[cfg(test)]
 pub fn clear_button() -> &'static str {
     t!("Hepsini aç")
 }
@@ -235,11 +247,13 @@ impl Why {
         }
     }
 
+    #[cfg(test)]
     pub fn from_token(token: &str) -> Option<Why> {
         [Why::GuardMissing, Why::GuardNotConfirmed, Why::GuardLost, Why::RecordNotSaved, Why::HookRefused, Why::NotStarted].into_iter().find(|w| w.token() == token)
     }
 
     /// The one honest line for a part that could not start. It always says the rest keep running.
+    #[cfg(test)]
     pub fn line(self, part: Part) -> String {
         let what = match (self, part) {
             (Why::GuardMissing, _) => t!("Görev çubuğu gizlenemedi: rustyfiles-shellguard.exe program dosyasının yanında bulunamadı."),
@@ -259,6 +273,7 @@ impl Why {
 
 /// The failures a status file or a status list holds, one line each, a pair of parts that share a cause (the Windows key and Alt+Tab
 /// share the one hook) said once.
+#[cfg(test)]
 pub fn failure_lines(failures: &[(Part, Why)]) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for &(part, why) in failures {
@@ -398,10 +413,10 @@ mod tests {
         // the process holds after it
         let baseline = toml::Table::try_from(Settings::parse_lenient_pub(text).unwrap()).unwrap();
         let mine = toml::Table::try_from(Settings::parse_migrated(text).unwrap()).unwrap();
-        // (`adaptive_offered`, `background_offered` and `seasonal_reset_done` are other migrations' own changes, not part of this story)
+        // (`adaptive_offered`, `background_offered` are other migrations' own changes, not part of this story)
         let mut changed: Vec<&str> = mine
             .iter()
-            .filter(|(k, v)| baseline.get(k.as_str()) != Some(*v) && !["adaptive_offered", "background_offered", "seasonal_reset_done"].contains(&k.as_str()))
+            .filter(|(k, v)| baseline.get(k.as_str()) != Some(*v) && !["adaptive_offered", "background_offered"].contains(&k.as_str()))
             .map(|(k, _)| k.as_str())
             .collect();
         changed.sort_unstable();

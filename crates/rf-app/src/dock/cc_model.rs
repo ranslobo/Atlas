@@ -612,8 +612,10 @@ impl Quick {
 
 /// The parts of the panel that can be hidden (Settings > Dock), by their names in the settings' list. The quick buttons are hidden
 /// one by one with [`Quick::key`], or all at once with "quick".
+#[cfg(test)]
 pub const PARTS: [&str; 10] = ["wifi", "bluetooth", "network", "battery", "quick", "inuse", "media", "sound", "mic", "brightness"];
 
+#[cfg(test)]
 pub fn part_name(key: &str, w: Words) -> &'static str {
     (w.tr)(match key {
         // (the two that are names, the same in every language)
@@ -640,6 +642,7 @@ pub fn quick_buttons(hidden: &dyn Fn(&str) -> bool, s: &QuickState) -> Vec<Quick
 
 /// The settings' list of what is hidden with `key` hidden or shown again: each name once, the parts first and then the buttons,
 /// in their own order; a name this version does not know is kept at the end.
+#[cfg(test)]
 pub fn with_hidden(list: &[String], key: &str, hide: bool) -> Vec<String> {
     let order = |k: &str| PARTS.iter().position(|p| *p == k).or_else(|| Quick::ALL.iter().position(|q| q.key() == k).map(|i| PARTS.len() + i)).unwrap_or(usize::MAX);
     let mut out: Vec<String> = list.iter().filter(|k| k.as_str() != key).cloned().collect();
@@ -741,6 +744,7 @@ pub fn wifi_text(s: &WifiSnapshot, net: Option<&NetworkSnapshot>, w: Words) -> T
 /// supports. (At first it was the
 /// connection's alone, as Windows' network properties and the quick settings of phones show it, and on a PC on Ethernet the tile then
 /// said nothing. macOS's detailed Wi-Fi menu also tells the card's supported modes while not connected.)
+#[cfg(test)]
 pub fn wifi_tag(s: &WifiSnapshot) -> Option<String> {
     match s.standard {
         Some(st) if s.power == Power::On => Some(st.short()),
@@ -749,11 +753,13 @@ pub fn wifi_tag(s: &WifiSnapshot) -> Option<String> {
 }
 
 /// "Wi-Fi 6E", or "Wi-Fi" when no standard is known.
+#[cfg(test)]
 pub fn wifi_title(s: &WifiSnapshot) -> String {
     wifi_tag(s).map_or_else(|| "Wi-Fi".into(), |t| format!("Wi-Fi {t}"))
 }
 
 /// The Bluetooth adapter's version, when Windows tells it: "5.4".
+#[cfg(test)]
 pub fn bluetooth_tag(s: &BluetoothSnapshot) -> Option<String> {
     s.version.map(str::to_string)
 }
@@ -770,6 +776,7 @@ pub fn bt_connected_key(voice: bool, music: bool) -> &'static str {
 }
 
 /// "Bluetooth 5.4", or "Bluetooth".
+#[cfg(test)]
 pub fn bluetooth_title(s: &BluetoothSnapshot) -> String {
     bluetooth_tag(s).map_or_else(|| "Bluetooth".into(), |t| format!("Bluetooth {t}"))
 }

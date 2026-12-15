@@ -19,8 +19,8 @@
 //!    sends no mask key.
 //! 7. Stood down (or switched off) in the middle of a chord: the chord is closed and the interface is told (`Lost`) so that it closes
 //!    the switcher; the releases of what was swallowed are still swallowed.
-//! 8. Win+E, Win+D, Win+R, Win+I, Win+., Win+V and Win+Shift+S (`Shared::combos_on`, only while no Explorer is the shell): the press of E, D, . or V, with a Windows key
-//!    alone down before it (or of S, with Shift also down and nothing else), is swallowed and posted; its auto-repeats are swallowed; its release is swallowed because its press was (also after the
+//! 8. Win+E, Win+D, Win+R, Win+I, Win+. and Win+V (`Shared::combos_on`, only while no Explorer is the shell): the press of E, D, . or V, with a Windows key
+//!    alone down before it, is swallowed and posted; its auto-repeats are swallowed; its release is swallowed because its press was (also after the
 //!    layer stood down); ONE mask key is sent for the hold, so that Windows' own Start does not open when the Windows key comes up
 //!    (the system never saw a key between the press and the release). The Windows key itself is still never swallowed.
 
@@ -150,9 +150,7 @@ impl KeyLayer {
             }
             let alt = k.flags & LLKHF_ALTDOWN != 0;
             let modifier_held = k.mods.shift() || k.mods.ctrl() || alt;
-            // (Win+Shift+S needs to know that Shift is the ONLY modifier held)
-            let shift_only = k.mods.shift() && !k.mods.ctrl() && !alt;
-            match self.win.feed_ex(k.vk, k.down, k.injected(), modifier_held, shift_only, shell_combos) {
+            match self.win.feed_ex(k.vk, k.down, k.injected(), modifier_held, shell_combos) {
                 WinOutcome::Tap if win_key => {
                     // the mask goes in BEFORE the release is let through; in log-only mode nothing is sent
                     self.send_mask(log_only);
@@ -1009,14 +1007,14 @@ mod tests {
             r.win_up(VK_LWIN);
         }
         assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Search), Posted::WinCombo(Combo::Search)]);
-        // Win+Shift+S stays the snip
+        // Win+Shift+S stays with Windows even when search is on.
         r.win_down(VK_LWIN);
         r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true);
-        assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, true));
+        assert!(!r.feed.push_raw(KEY_S, SCAN_S, 0, true));
         r.feed.push_raw(KEY_S, SCAN_S, 0, false);
         r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, false);
         r.win_up(VK_LWIN);
-        assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Snip)]);
+        assert!(r.posted().is_empty());
     }
 
     #[test]
@@ -1187,19 +1185,16 @@ mod tests {
     const SCAN_SHIFT: u32 = 0x2A;
 
     #[test]
-    fn win_shift_s_takes_the_s_posts_the_snip_masks_once_lets_the_shift_and_the_windows_key_pass_and_never_opens_start() {
-        use crate::winkey::machine::Combo;
+    fn win_shift_s_passes_to_windows_without_opening_start() {
         let mut r = combo_rig(false);
         assert!(!r.win_down(VK_LWIN));
         assert!(!r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true), "the Shift is never swallowed");
-        assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, true), "the press of S is swallowed");
-        assert_eq!(r.mask.sent(), 1, "one mask while the Windows key is down, so Windows' Start does not open on its release");
-        assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, true), "the auto-repeat is swallowed too");
-        assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, false), "the release follows the press");
+        assert!(!r.feed.push_raw(KEY_S, SCAN_S, 0, true));
+        assert!(!r.feed.push_raw(KEY_S, SCAN_S, 0, false));
         assert!(!r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, false));
         assert!(!r.win_up(VK_LWIN), "the Windows key itself always passes");
-        assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Snip)], "one snip, and no StartTap");
-        assert_eq!(r.mask.sent(), 1);
+        assert!(r.posted().is_empty());
+        assert_eq!(r.mask.sent(), 0);
         // the next plain tap is a tap
         r.win_down(VK_LWIN);
         r.win_up(VK_LWIN);
@@ -1207,17 +1202,16 @@ mod tests {
     }
 
     #[test]
-    fn shift_held_before_the_windows_key_is_the_snip_too() {
-        use crate::winkey::machine::Combo;
+    fn shift_before_win_s_passes_through() {
         let mut r = combo_rig(false);
         assert!(!r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true));
         r.win_down(VK_RWIN);
-        assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, true));
+        assert!(!r.feed.push_raw(KEY_S, SCAN_S, 0, true));
         r.feed.push_raw(KEY_S, SCAN_S, 0, false);
         r.win_up(VK_RWIN);
         r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, false);
-        assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Snip)]);
-        assert_eq!(r.mask.sent(), 1);
+        assert!(r.posted().is_empty());
+        assert_eq!(r.mask.sent(), 0);
     }
 
     #[test]
@@ -1270,30 +1264,15 @@ mod tests {
     }
 
     #[test]
-    fn log_only_decides_the_snip_and_posts_it_but_swallows_and_sends_nothing() {
-        use crate::winkey::machine::Combo;
-        let mut r = combo_rig(true);
-        r.win_down(VK_LWIN);
-        r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true);
-        assert!(!r.feed.push_raw(KEY_S, SCAN_S, 0, true), "log only swallows nothing");
-        r.feed.push_raw(KEY_S, SCAN_S, 0, false);
-        r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, false);
-        r.win_up(VK_LWIN);
-        assert_eq!(r.mask.sent(), 0);
-        assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Snip)]);
-    }
-
-    #[test]
     fn the_release_of_a_swallowed_s_is_swallowed_even_after_the_layer_stood_down() {
         let mut r = combo_rig(false);
+        r.shared.set_search(true);
         r.win_down(VK_LWIN);
-        r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true);
         assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, true));
         r.clock.set(10_000 + STALE_AFTER_MS + 10);
         assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, false), "a key that was swallowed down never comes up in the program");
         assert!(!r.feed.push_raw(KEY_S, SCAN_S, 0, true), "while standing down the next S passes");
         assert!(!r.feed.push_raw(KEY_S, SCAN_S, 0, false));
-        r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, false);
         r.win_up(VK_LWIN);
     }
 

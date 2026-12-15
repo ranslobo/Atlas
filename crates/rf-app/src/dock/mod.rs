@@ -43,7 +43,6 @@ pub mod actions;
 mod app_menu;
 mod backdrop;
 mod band_backdrop;
-mod snow_strip;
 mod bin_feed;
 mod cal_feed;
 mod cal_view;
@@ -89,10 +88,7 @@ mod popup_win;
 mod reorder;
 mod right;
 pub mod size_pref;
-pub mod cc_card;
 pub mod status_card;
-pub(crate) mod side_card;
-pub(crate) mod size_slider;
 mod search;
 mod start;
 mod start_button;
@@ -107,7 +103,6 @@ mod tray_source;
 mod tray_strip;
 mod tray_tip;
 // the weather's condition in words, and Settings' card for the weather from the PC's position
-pub(crate) mod weather_card;
 mod weather_text;
 
 use futures::channel::mpsc::UnboundedReceiver;

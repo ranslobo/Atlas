@@ -63,7 +63,6 @@ gpui_kit::actions!(
         RenameItem,
         NewFolder,
         NewTextFile,
-        DownloadFromLink,
         ShowContextMenu,
         FileeConvert,
         CopyPath,
@@ -440,6 +439,20 @@ fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-`", OpenTerminal, None),
     ]);
     bind_layout_shifted(cx);
+    // The key below Esc is a semicolon on Hebrew keyboards. Bind that alias
+    // only on layouts where the physical key actually produces it.
+    if rf_win::keys::layout_char(0xC0, false).as_deref() == Some(";") {
+        bind_defaults(cx, [KeyBinding::new("ctrl-;", FileeConvert, f)]);
+    }
+    // Shift produces a literal tilde in GPUI. Keep the terminal shortcut
+    // outside file selections; never intercept an explicitly assigned key.
+    let custom = &cx.global::<crate::settings::Settings>().keybindings;
+    if !custom.contains_key("ctrl-~") && !custom.contains_key("ctrl-shift-`") {
+        bind_defaults(cx, [
+            KeyBinding::new("ctrl-~", FileeConvert, Some("FileeSelection && !Input")),
+            KeyBinding::new("ctrl-shift-`", FileeConvert, Some("FileeSelection && !Input")),
+        ]);
+    }
 }
 
 thread_local! {
@@ -568,7 +581,7 @@ mod tests {
 
     #[test]
     fn parent_backspace_excludes_settings_and_other_non_list_pages() {
-        for page in [Location::Settings, Location::Home, Location::Downloads, Location::RecycleBin, Location::DiskUsage("C:\\test".into())] {
+        for page in [Location::Settings, Location::Home, Location::RecycleBin, Location::DiskUsage("C:\\test".into())] {
             for filter in [None, Some(true)] {
                 assert!(!parent_backspace_target(&page, false, filter, true, false, true));
             }

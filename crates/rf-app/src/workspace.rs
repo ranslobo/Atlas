@@ -811,12 +811,8 @@ pub struct Workspace {
     /// The address box's width for the path as last laid out (logical px; 0 before the first layout): what the breadcrumb folds its
     /// leading folders to fit (issue 164: a guess from the window's width folded them with room to spare).
     crumb_room: std::rc::Rc<std::cell::Cell<f32>>,
-    /// HyperDownload is installed: the sidebar has its row (looked at on start and when the Add-ons page changes something).
-    hd_installed: bool,
     /// The tab being opened now stays a single pane whatever "Open new tabs in dual pane" says (`open_tab_selecting`).
     single_pane_once: bool,
-    /// `addons::CHANGES` when `hd_installed` was looked at.
-    hd_seen: u64,
     last_session: Vec<String>,
     _bulk_sub: Option<Subscription>,
     _palette_sub: Option<Subscription>,
@@ -1194,8 +1190,7 @@ pub const SELECT_PREFIX: &str = "\u{1}select:";
 /// see rf_win::shell_window): selected in place, or its folder opened when no window shows it.
 pub const SELECT_HERE_PREFIX: &str = "\u{1}select-here:";
 
-/// A file to show selected from inside rustyfiles itself (the Downloads page's "Show in folder"): a new tab of the last window,
-/// even with "open folders from other programs in a new window" on, which is about other programs (HyperDownload issue 1).
+/// Select in a new tab of the last window, even when external folder requests open new windows.
 pub const SELECT_TAB_PREFIX: &str = "\u{1}select-tab:";
 
 /// A second launch on a shell folder (a phone, Network…) reaches the running window as this
@@ -1209,7 +1204,7 @@ fn session_text(loc: &Location) -> String {
         Location::Path(p) => rf_core::history::redact_credentials(&p.to_string_lossy()),
         Location::Search { root, .. } => root.to_string_lossy().into_owned(),
         Location::RecycleBin => "shell:RecycleBinFolder".into(),
-        Location::Downloads => "rustyfiles:downloads".into(),
+
         Location::Shell { parsing, name } => format!("{SHELL_PREFIX}{parsing}\t{name}"),
         _ => String::new(),
     }
@@ -1588,17 +1583,8 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
     if msg.trim() == rf_win::jumplist::NEW_WINDOW_ARG {
         return crate::open_main_window_made(Some(Location::Home), None, None, cx);
     }
-    if msg.trim() == crate::downloads_view::LAUNCH_ARG {
-        crate::downloads_view::open_window(cx);
-        return true;
-    }
     if msg.trim() == crate::quick_search::LAUNCH_ARG {
         crate::quick_search::toggle(cx);
-        return true;
-    }
-    // a download the browser handed to HyperDownload: a card of the Status Center
-    if let Some(gid) = msg.trim().strip_prefix(crate::hyperdownload::FOLLOW_PREFIX) {
-        crate::hyperdownload::follow(gid.to_string(), cx);
         return true;
     }
     crate::shell::desktop::open::mark("main: the line to open a place arrived");
@@ -1650,28 +1636,6 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
     made
 }
 
-/// A file shown in its folder, selected, in a new tab of the window the request came from (`from`). When that window is no file
-/// manager window (the Downloads window of its own), a window is picked as for any request ([`route_ipc`]). Call it OUTSIDE every
-/// window's update (deferred).
-///
-/// WHY (HyperDownload issue 1, twice: "Show in folder still opens a tab in a new window instead of opening a tab in the current
-/// window"). The button's handler runs inside its own window's update, and `route_ipc` updates the window it picks: the very
-/// window that was being updated could not be updated again, the loop found no other one, and a new window was made. So with one
-/// window open, which is the usual case, the button always opened a second one.
-pub fn show_in_folder_from(from: AnyWindowHandle, file: &Path, cx: &mut App) {
-    let (loc, select) = parse_launch(&format!("{SELECT_PREFIX}{}", file.display()));
-    let here = cx
-        .try_global::<OpenWorkspaces>()
-        .and_then(|g| g.0.iter().find(|(h, _)| *h == from).and_then(|(_, ws)| ws.upgrade()))
-        .filter(|ws| ws.read(cx).picker.is_none());
-    if let Some(ws) = here
-        && from.update(cx, |_, window, cx| ws.update(cx, |w, cx| w.open_tab_selecting(loc, select, window, cx))).is_ok()
-    {
-        return;
-    }
-    route_ipc(format!("{SELECT_TAB_PREFIX}{}", file.display()), cx);
-}
-
 /// Puts a search at the front of the remembered ones (once, whatever its case; ten are kept).
 fn remember_search(history: &mut Vec<String>, q: &str) {
     let q = q.trim();
@@ -1717,7 +1681,7 @@ mod search_history_tests {
 
 /// The pages a window keeps in one tab: asked for again, the tab that shows them comes to the front (issues 281, 300, 1412).
 fn one_tab_per_window(loc: &Location) -> bool {
-    matches!(loc, Location::Settings | Location::RecycleBin | Location::Downloads)
+    matches!(loc, Location::Settings | Location::RecycleBin)
 }
 
 /// Where a new tab asked for by the user starts: Home, or the place of the tab in front when the setting says "the current
@@ -1773,7 +1737,7 @@ mod new_tab_tests {
         // (issue 358: these are one tab per window, so asking for the same place again opened nothing)
         assert_eq!(new_tab_start(true, Some(Location::Settings)), Location::Home);
         assert_eq!(new_tab_start(true, Some(Location::RecycleBin)), Location::Home);
-        assert_eq!(new_tab_start(true, Some(Location::Downloads)), Location::Home);
+
     }
 }
 
@@ -2147,9 +2111,7 @@ impl Workspace {
             picker_size_gen: 0,
             viewport_w: 1300.,
             crumb_room: Default::default(),
-            hd_installed: crate::addons::installed(crate::hyperdownload::ID).is_some(),
             single_pane_once: false,
-            hd_seen: crate::addons::CHANGES.load(std::sync::atomic::Ordering::Relaxed),
             last_session: Vec::new(),
             _bulk_sub: None,
             _palette_sub: None,
@@ -2609,7 +2571,7 @@ impl Workspace {
     }
 
     pub fn open_tab(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
-        // Settings, the Recycle Bin and HyperDownload's page are one tab per window: a second request goes to the tab that is there
+        // Settings and the Recycle Bin are one tab per window: a second request goes to the tab that is there
         // (issues 281, 300, 1412). Home is not in this rule: a new tab IS a Home tab.
         if one_tab_per_window(&loc)
             && let Some(ix) = self.tab_showing(&loc, cx)
@@ -3714,19 +3676,6 @@ impl Workspace {
 
     fn navigate(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(loc, Location::Settings) && let Some(ix) = self.settings_tab_elsewhere(cx) {
-            self.activate(ix, window, cx);
-            return;
-        }
-        // HyperDownload's page in its own window, when the setting says so (the page's own button does it for one time)
-        if matches!(loc, Location::Downloads) && cx.global::<crate::settings::Settings>().hd_own_window {
-            crate::downloads_view::open_window(cx);
-            return;
-        }
-        // HyperDownload's page asked for in a tab while another tab shows it: that tab comes to the front (issue 1412)
-        if matches!(loc, Location::Downloads)
-            && let Some(ix) = self.tab_showing(&loc, cx)
-            && ix != self.active
-        {
             self.activate(ix, window, cx);
             return;
         }
@@ -5254,40 +5203,6 @@ impl Workspace {
         );
     }
 
-    /// Right-click on HyperDownload's sidebar row (it is a page of the add-on, not a folder): pin it to the top, or put it back.
-    fn hd_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        use crate::fluent_menu::{Item, Menu, MenuIcon};
-        let top = cx.global::<crate::settings::Settings>().hd_pinned_top;
-        let me = cx.entity().downgrade();
-        let items = vec![
-            Item::action(t!("Aç"), MenuIcon::Lucide(L::SquareArrowOutUpRight), {
-                let me = me.clone();
-                move |w: &mut Window, cx: &mut App| {
-                    let _ = me.update(cx, |ws, cx| ws.navigate(Location::Downloads, w, cx));
-                }
-            }),
-            Item::action(t!("Ayrı pencerede aç"), MenuIcon::Lucide(L::PictureInPicture2), |_: &mut Window, cx: &mut App| crate::downloads_view::open_window(cx)),
-            Item::action(t!("Yeni sekmede aç"), MenuIcon::Lucide(L::SquarePlus), {
-                let me = me.clone();
-                move |w: &mut Window, cx: &mut App| {
-                    let _ = me.update(cx, |ws, cx| {
-                        let keep = ws.active;
-                        ws.open_tab(Location::Downloads, w, cx);
-                        if !cx.global::<crate::settings::Settings>().focus_new_tab {
-                            ws.activate(keep, w, cx);
-                        }
-                    });
-                }
-            }),
-            Item::Separator,
-            if top {
-                Item::action(t!("Kenar çubuğundan kaldır"), MenuIcon::Lucide(L::PinOff), |_, cx: &mut App| crate::settings::update(cx, |s| s.hd_pinned_top = false))
-            } else {
-                Item::action(t!("Kenar çubuğuna sabitle"), MenuIcon::Lucide(L::Pin), |_, cx: &mut App| crate::settings::update(cx, |s| s.hd_pinned_top = true))
-            },
-        ];
-        crate::fluent_menu::show_context(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
-    }
 
     /// Right-click on the sidebar's Recycle Bin (discussion 1257): open it, bring the last deleted item back, or empty it, without
     /// opening it first. Both run on a background thread; emptying is asked by Windows, as from the bin's own button.
@@ -6069,8 +5984,6 @@ impl Workspace {
             .border_1()
             .border_color(if focused { p.accent } else { p.border })
             .relative()
-            // the New Year's frost (seasonal.rs)
-            .when(crate::seasonal::on(cx), |d| d.child(crate::seasonal::frost(if explorer_look { f32::from(theme::RADIUS) } else { 18. }, p.dark)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if this.search_mode && ev.keystroke.key == "escape" {
                     this.exit_search(window, cx);
@@ -7320,15 +7233,6 @@ impl Workspace {
                     }),
                 )
             })
-            .when(matches!(target3, Location::Downloads), |d| {
-                d.on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.hd_menu(window, cx);
-                    }),
-                )
-            })
             .when(matches!(target3, Location::RecycleBin), |d| {
                 d.on_mouse_down(
                     MouseButton::Right,
@@ -7430,11 +7334,6 @@ impl Workspace {
     }
 
     fn render_sidebar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let changes = crate::addons::CHANGES.load(std::sync::atomic::Ordering::Relaxed);
-        if changes != self.hd_seen {
-            self.hd_seen = changes;
-            self.hd_installed = crate::addons::installed(crate::hyperdownload::ID).is_some();
-        }
         let cur = self.active_tab().read(cx).location().clone();
         let places = self.places.read(cx);
         let pinned = places.pinned.clone();
@@ -7599,16 +7498,15 @@ impl Workspace {
                 })),
         );
         let accent = p.accent;
-        let (hd_top, recycle_place, recycle_shown, recycle_position) = {
+        let (recycle_place, recycle_shown, recycle_position) = {
             let s = cx.global::<crate::settings::Settings>();
             (
-                self.hd_installed && s.hd_pinned_top,
                 s.sidebar_recycle_place,
                 !s.sidebar_hidden.iter().any(|k| k == "recycle"),
                 s.recycle_pin_position,
             )
         };
-        let bin_layout = sidebar_bin_layout(recycle_place, recycle_shown, self.hd_installed, hd_top);
+        let bin_layout = sidebar_bin_layout(recycle_place, recycle_shown);
         // the open folder is already a selected row of the sidebar (a pinned folder or a drive): the tree draws no second selection
         let mut shown_elsewhere = pinned.iter().any(|f| cur == Location::Path(f.path.clone()));
         let labels = {
@@ -7655,22 +7553,6 @@ impl Workspace {
                     .on_drop(cx.listener(|this, d: &bookmarks_bar::BookmarkDrag, _, cx| this.pin_bookmark(d, cx)))
                     .child(item),
             );
-        }
-        // HyperDownload, when the user pinned it: right under the pinned folders
-        if hd_top {
-            head = head.child(self.sidebar_item(
-                "sb-downloads".into(),
-                L::ArrowDownToLine,
-                crate::downloads_view::ember(),
-                "HyperDownload".into(),
-                Location::Downloads,
-                cur == Location::Downloads,
-                false,
-                None,
-                p,
-                cx,
-                &["folder-downloads", "user-downloads"],
-            ));
         }
         head = head.children(recycle_item);
         // (the narrow rail has no header to say it in: there the row stays)
@@ -7963,7 +7845,7 @@ impl Workspace {
             ));
         }
         col = col.child(div().h(px(if extra_compact { 4. } else { 8. })).when(explorer_look, |d| d.flex_shrink_0()));
-        // HyperDownload and the Recycle Bin: at the bottom above Settings, in the list under the tags, or the Recycle Bin pinned
+        // The Recycle Bin: at the bottom above Settings, in the list under the tags, or the Recycle Bin pinned
         // among folders (Settings › Appearance › Sidebar sections, PR 847)
         let mut bottom: Vec<AnyElement> = Vec::new();
         let prefs = cx.global::<crate::settings::Settings>();
@@ -7990,28 +7872,6 @@ impl Workspace {
                     }
                     cx.notify();
                 })).into_any_element());
-        }
-        // HyperDownload's page, when the add-on is installed (above the Recycle Bin)
-        if bin_layout.hd_in_list || bin_layout.hd_at_bottom {
-            let row = self.sidebar_item(
-                "sb-downloads".into(),
-                L::ArrowDownToLine,
-                // in the accent like the other places' icons (HyperDownload issue 1), not the add-on's own ember
-                p.accent,
-                "HyperDownload".into(),
-                Location::Downloads,
-                cur == Location::Downloads,
-                false,
-                None,
-                p,
-                cx,
-                &["folder-downloads", "user-downloads"],
-            );
-            if bin_layout.hd_in_list {
-                col = col.child(row);
-            } else {
-                bottom.push(row.into_any_element());
-            }
         }
         // (it can be left out, Settings › Appearance › Sidebar sections: discussion 720)
         if bin_layout.recycle_in_list || bin_layout.recycle_at_bottom {
@@ -8133,7 +7993,7 @@ impl Workspace {
             )
             // (the Explorer look: the line runs the sidebar's whole width, under the scrollbar's track too; inset, it stopped 8 px short
             // of the track's right edge and left a notch in the corner, issue 229)
-            // HyperDownload and the Recycle Bin at the bottom, under a line, with the same insets as Settings below them
+            // The Recycle Bin at the bottom, under a line, with the same insets as Settings below them
             .when(!bottom.is_empty(), |d| {
                 d.child(div().when(!explorer_look, |d| d.mx_2()).h(px(1.)).when(explorer_look, |d| d.flex_shrink_0()).bg(p.divider))
                     .child(
@@ -8568,30 +8428,23 @@ mod pin_insert_tests {
     }
 }
 
-/// Which sidebar slots hold the Recycle Bin and unpinned HyperDownload (PR 847).
+/// Which sidebar slots hold the Recycle Bin (PR 847).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SidebarBinLayout {
     recycle_in_pinned: bool,
     recycle_in_list: bool,
     recycle_at_bottom: bool,
-    hd_in_list: bool,
-    hd_at_bottom: bool,
 }
 
 fn sidebar_bin_layout(
     place: crate::settings::SidebarRecyclePlace,
     recycle_shown: bool,
-    hd_installed: bool,
-    hd_top: bool,
 ) -> SidebarBinLayout {
     use crate::settings::SidebarRecyclePlace as P;
-    let hd_unpinned = hd_installed && !hd_top;
     SidebarBinLayout {
         recycle_in_pinned: recycle_shown && place == P::Pinned,
         recycle_in_list: recycle_shown && place == P::List,
         recycle_at_bottom: recycle_shown && place == P::Bottom,
-        hd_in_list: hd_unpinned && place == P::List,
-        hd_at_bottom: hd_unpinned && place != P::List,
     }
 }
 
@@ -8622,25 +8475,20 @@ mod recycle_pin_order_tests {
     #[test]
     fn recycle_bin_appears_in_exactly_one_place_or_nowhere_when_hidden() {
         assert_eq!(
-            sidebar_bin_layout(SidebarRecyclePlace::Bottom, true, true, false),
-            SidebarBinLayout { recycle_in_pinned: false, recycle_in_list: false, recycle_at_bottom: true, hd_in_list: false, hd_at_bottom: true },
+            sidebar_bin_layout(SidebarRecyclePlace::Bottom, true),
+            SidebarBinLayout { recycle_in_pinned: false, recycle_in_list: false, recycle_at_bottom: true },
         );
         assert_eq!(
-            sidebar_bin_layout(SidebarRecyclePlace::List, true, true, false),
-            SidebarBinLayout { recycle_in_pinned: false, recycle_in_list: true, recycle_at_bottom: false, hd_in_list: true, hd_at_bottom: false },
+            sidebar_bin_layout(SidebarRecyclePlace::List, true),
+            SidebarBinLayout { recycle_in_pinned: false, recycle_in_list: true, recycle_at_bottom: false },
         );
         assert_eq!(
-            sidebar_bin_layout(SidebarRecyclePlace::Pinned, true, true, false),
-            SidebarBinLayout { recycle_in_pinned: true, recycle_in_list: false, recycle_at_bottom: false, hd_in_list: false, hd_at_bottom: true },
-        );
-        assert_eq!(
-            sidebar_bin_layout(SidebarRecyclePlace::Pinned, true, false, false),
-            SidebarBinLayout { recycle_in_pinned: true, recycle_in_list: false, recycle_at_bottom: false, hd_in_list: false, hd_at_bottom: false },
+            sidebar_bin_layout(SidebarRecyclePlace::Pinned, true),
+            SidebarBinLayout { recycle_in_pinned: true, recycle_in_list: false, recycle_at_bottom: false },
         );
         for place in [SidebarRecyclePlace::Bottom, SidebarRecyclePlace::List, SidebarRecyclePlace::Pinned] {
-            let layout = sidebar_bin_layout(place, false, true, true);
+            let layout = sidebar_bin_layout(place, false);
             assert!(!layout.recycle_in_pinned && !layout.recycle_in_list && !layout.recycle_at_bottom);
-            assert!(!layout.hd_in_list && !layout.hd_at_bottom);
         }
     }
 
@@ -10116,7 +9964,7 @@ impl Render for Workspace {
         }
         // the hosted preview handler is a separate window: hide it whenever something of ours
         // could be under it (pane closed, a dialog or the Status Center open, palette, bulk rename)
-        let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.graph.is_some() || self.utilities.is_some() || self.quick_jump.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx) || crate::torrent_choice::is_open(window, cx);
+        let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.graph.is_some() || self.utilities.is_some() || self.quick_jump.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx);
         let covered = !pane_shown || overlay_open || self.quick_look.is_some();
         self.preview.update(cx, |pv, _| pv.set_occluded(covered));
         // the window the shell engine's questions belong to (issue 187: they opened behind it)
@@ -10711,7 +10559,6 @@ impl Render for Workspace {
             .children(crate::fluent_menu::current(window, cx))
             .children(crate::prompt::current(window, cx))
             .children(crate::prop_chooser::overlay(window, cx))
-            .children(crate::torrent_choice::overlay(window, cx))
             .children(crate::conflict_dialog::current(window, cx))
             .children(crate::organizer::overlay(window, cx))
             .children(self.bulk.clone().map(|br| {
@@ -11017,7 +10864,7 @@ mod launch_tests {
             parsing: r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\?\usb#vid_04e8&pid_6860#r58n#{6ac27878-a6fa-4155-ba85-f98f491d4f33}".into(),
             name: "Galaxy S24".into(),
         };
-        for loc in [Location::Path(PathBuf::from(r"C:\Kullanıcılar\Özer")), Location::RecycleBin, Location::Downloads, phone] {
+        for loc in [Location::Path(PathBuf::from(r"C:\Kullanıcılar\Özer")), Location::RecycleBin, phone] {
             assert_eq!(parse_launch(&super::session_text(&loc)).0, loc);
         }
         // places a session can't keep come back as Home
@@ -11440,7 +11287,6 @@ mod picker_single_pane_tests {
         assert!(!can_sort_or_filter(&Location::Home));
         assert!(!can_sort_or_filter(&Location::RecycleBin));
         assert!(!can_sort_or_filter(&Location::Settings));
-        assert!(!can_sort_or_filter(&Location::Downloads));
 
         assert!(!filter_button_enabled(false, &Location::Home));
         assert!(filter_button_enabled(true, &Location::Home));

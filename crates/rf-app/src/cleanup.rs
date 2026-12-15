@@ -1,9 +1,21 @@
-//! Review individual files only. Never follow links, touch cloud placeholders,
-//! The UI uses the bin. Only an approved agent report can request permanent deletion.
-use std::{fs, path::{Path, PathBuf}, os::windows::fs::MetadataExt, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::SystemTime};
+//! Shared cleanup scan and file identity checks for Basic review and the MCP server.
+//! Both permanently delete only confirmed items. Skip reparse points and cloud placeholders.
+use std::{fs, path::{Path, PathBuf}, os::windows::fs::MetadataExt, sync::atomic::{AtomicBool, Ordering}, time::SystemTime};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind { Temp, Cache, Downloads }
+
+impl Kind {
+    pub const ALL: [Self; 3] = [Self::Temp, Self::Cache, Self::Downloads];
+
+    pub fn name(self) -> &'static str {
+        match self { Self::Temp => "temp", Self::Cache => "cache", Self::Downloads => "downloads" }
+    }
+
+    pub fn minimum_age_days(self) -> u64 {
+        match self { Self::Temp => 7, Self::Cache => 1, Self::Downloads => 30 }
+    }
+}
 
 #[derive(Clone)]
 pub struct Item {
@@ -55,10 +67,9 @@ fn roots(kind: Kind) -> Vec<PathBuf> {
 
 pub fn scan(kind: Kind, cancel: &AtomicBool) -> Report {
     let mut result = Report::default();
-    let days = match kind { Kind::Downloads => 30, Kind::Temp => 7, Kind::Cache => 1 };
     for root in roots(kind) {
         if safe_path(&root) && root.parent().is_some() && Some(&root) != dirs::home_dir().as_ref() {
-            walk(root, days, kind != Kind::Downloads, cancel, &mut result);
+            walk(root, kind.minimum_age_days(), kind != Kind::Downloads, cancel, &mut result);
         } else {
             result.skipped += 1;
         }
@@ -95,11 +106,6 @@ fn walk(root: PathBuf, days: u64, recursive: bool, cancel: &AtomicBool, report: 
             }
         }
     }
-}
-
-fn unchanged(i: &Item) -> bool {
-    safe_path(&i.path) && fs::symlink_metadata(&i.path).is_ok_and(|m|
-        m.is_file() && m.len() == i.bytes && m.modified().ok() == Some(i.modified) && m.created().ok() == Some(i.created))
 }
 
 /// A report binds deletion to the same physical file, not just the path.
@@ -153,13 +159,6 @@ impl Snapshot {
     }
 }
 
-pub fn recycle(items: Vec<Item>) -> usize {
-    let paths: Vec<_> = items.iter().filter(|i| unchanged(i)).map(|i| i.path.clone()).collect();
-    if paths.is_empty() || rf_win::fastrecycle::bin_refuses_any(&paths) { return 0; }
-    let tracker = Arc::new(rf_win::fileops::Tracker::new(Box::new(|_,_,_| {}), Default::default()));
-    paths.len() - rf_win::fastrecycle::recycle(&paths, &tracker).len()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,12 +175,11 @@ mod tests {
         assert!(report.items.is_empty());
         walk(dir.clone(), 0, true, &AtomicBool::new(false), &mut report);
         assert_eq!(report.items.len(), 1);
-        assert!(unchanged(&report.items[0]));
         let before = Snapshot::capture(&report.items[0]).unwrap();
         fs::write(&file, b"changed").unwrap();
         assert!(before.delete().is_none());
         assert!(file.exists());
-        assert!(!unchanged(&report.items[0]));
+        assert!(Snapshot::capture(&report.items[0]).is_none());
         fs::remove_file(disk).unwrap();
         report.items.clear();
         walk(dir.clone(), 0, true, &AtomicBool::new(false), &mut report);

@@ -722,18 +722,6 @@ impl FolderView {
                 act(me, move |v, w, cx| v.open_filee(files.clone(), w, cx)))
                 .hint(crate::keymap_editor::menu_keys("Ctrl+`", cx)));
         }
-        // a .torrent file, with HyperDownload installed: downloaded next to it
-        if items.len() == 1
-            && items[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
-            && items[0].is_file()
-            && crate::addons::installed(crate::hyperdownload::ID).is_some()
-        {
-            let file = items[0].clone();
-            v.push(Item::action(t!("HyperDownload ile indir"), icon(L::Download), move |_, cx| {
-                let dir = file.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-                crate::hyperdownload::download_torrent(file.clone(), dir, cx)
-            }));
-        }
         let extract_from = v.len();
         if mp.compress && !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p)) {
             use crate::status_center::ExtractTo;
@@ -904,10 +892,6 @@ impl FolderView {
         let in_archive = crate::archive_view::split(dir).is_some() && !dir.is_dir();
         if !in_archive {
             v.push(Item::action(t!("Kısayol yapıştır"), icon(L::ClipboardPaste), act(me, |v, w, cx| v.paste_shortcuts(w, cx))).enabled(rf_win::clipboard::has_files()));
-        }
-        // HyperDownload installed: a link downloaded into this folder (it was only in the command palette)
-        if !in_archive && !rf_win::ftp::is_remote(dir) && crate::addons::installed(crate::hyperdownload::ID).is_some() {
-            v.push(Item::action(t!("Bağlantıdan indir…"), icon(L::Download), act(me, |v, w, cx| v.download_from_link(w, cx))));
         }
         let d = dir.to_path_buf();
         v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
@@ -1664,8 +1648,7 @@ pub(crate) fn open_terminal(d: PathBuf) {
 /// The terminal add-on's id in `addons.json` (inalterm, `gelenmedya/inalterm`).
 pub(crate) const INALTERM: &str = "inalterm";
 
-/// What inalterm is started with: the folder, and rustyfiles' theme and language, so its window matches from its first frame (as
-/// HyperTask is started, `dock::actions::addon_launch`). The folder is an argument of its own, so a space in it needs no quoting.
+/// Pass the folder as its own argument, followed by the theme and language for inalterm.
 fn inalterm_args(dir: &std::path::Path, lang: &str, theme: crate::settings::ThemePref) -> Vec<std::ffi::OsString> {
     vec!["--cwd".into(), dir.as_os_str().to_owned(), "--theme".into(), theme.code().into(), "--lang".into(), lang.into()]
 }
@@ -2660,6 +2643,7 @@ pub(crate) fn pair_fits(left: &str, right: &str) -> bool {
     width(left) <= 11 && width(right) <= 11
 }
 
+#[cfg(test)]
 pub fn more_is_empty(st: &crate::settings::Settings) -> bool {
     MORE_KEYS.iter().all(|k| more_left_out(st, k))
 }

@@ -2,17 +2,14 @@
 
 mod actions;
 mod admin_helper;
-mod torrent_choice;
 mod state_api;
 mod convert_audio;
 mod convert_cli;
-mod convert_defaults;
 pub mod filee;
 mod convert_table;
 mod convert_video;
 mod convert_video_helper;
 mod cursor_blur;
-mod convert_documents;
 mod aliases;
 mod app_icon;
 mod background;
@@ -25,9 +22,6 @@ mod settings_transfer;
 mod ferry;
 mod addons;
 mod addons_page;
-mod hyperdownload;
-mod hd_history;
-mod downloads_view;
 mod archive_view;
 mod bookmarks;
 mod bulk_rename;
@@ -39,7 +33,7 @@ mod nav_anim;
 mod disk_dupes;
 mod disk_usage;
 pub mod dock;
-mod desktop_page;
+#[cfg(test)]
 mod dock_page;
 mod fluent_menu;
 mod flyout;
@@ -86,11 +80,9 @@ mod settings;
 mod settings_merge;
 mod shellless;
 pub mod shell;
-mod snip;
 mod sftp_ask;
 mod shell_view;
 mod select_box;
-mod seasonal;
 mod settings_nav;
 mod settings_related;
 mod spring_load;
@@ -844,7 +836,12 @@ pub(crate) fn start_mark(step: &str) {
     }
 }
 
-pub fn main() {
+pub fn main() { run::<true>(); }
+
+/// The Atlas binary does not ship a shell host or desktop previews.
+pub fn atlas_main() { run::<false>(); }
+
+fn run<const SHELL_HOST: bool>() {
     // `--delete-shared-desktop <path>...`: the elevated copy that deletes items of the Public Desktop after Windows' administrator
     // prompt, and nothing else: before the wait for an older copy and every other start-up step (see rf_win::desktop::shared_delete)
     if std::env::args().nth(1).as_deref() == Some(rf_win::desktop::shared_delete::ARG) {
@@ -975,20 +972,16 @@ pub fn main() {
     let pick = (std::env::args().nth(1).as_deref() == Some("--pick")).then(|| std::env::args().nth(2)).flatten();
     // `--bar-preview`: our taskbar, as an ordinary window (see taskbar_preview)
     // `--desktop-preview`: our desktop, as an ordinary window (see shell::desktop); treated like the bar preview everywhere below
-    let desktop_preview = std::env::args().nth(1).as_deref() == Some(shell::desktop::args::ARG);
+    let desktop_preview = SHELL_HOST && std::env::args().nth(1).as_deref() == Some(shell::desktop::args::ARG);
     // `--switcher-preview`: our window switcher, shown once (see shell::switcher); also treated like the bar preview below
-    let switcher_preview = std::env::args().nth(1).as_deref() == Some(shell::switcher::ARG);
-    let bar_preview = desktop_preview || switcher_preview || std::env::args().nth(1).as_deref() == Some("--bar-preview");
+    let switcher_preview = SHELL_HOST && std::env::args().nth(1).as_deref() == Some(shell::switcher::ARG);
+    let bar_preview = desktop_preview || switcher_preview || SHELL_HOST && std::env::args().nth(1).as_deref() == Some("--bar-preview");
     // `--quick-search`: the quick search window, as its hotkey opens it (a shortcut of the
     // user's own can run this)
     let quick_search = std::env::args().nth(1).as_deref() == Some(quick_search::LAUNCH_ARG);
-    // `--hd-follow=<gid>`: started by HyperDownload's browser host: show that download (in the running window, or in a new one)
-    let hd_follow = std::env::args().nth(1).and_then(|a| a.strip_prefix("--hd-follow=").map(str::to_string));
     // `--dock`: the dock (see dock/), a process of its own that lives beside the main rustyfiles. `--shell` is the same process under
     // its new name, the shell host (see shell/): the one with the desktop cover, the shell mode and the probe.
-    let dock = shell::is_host_arg(std::env::args().nth(1).as_deref());
-    // `--snip`: our own screen snip and nothing else (see snip/): no window of the app, no forwarding to a running copy
-    let snip_only = snip::is_arg(std::env::args().nth(1).as_deref());
+    let dock = SHELL_HOST && shell::is_host_arg(std::env::args().nth(1).as_deref());
     // `--no-window`: the main app with no window, started by the dock so that its search has the file index (see search_pipe)
     let no_window = std::env::args().nth(1).as_deref() == Some(search_pipe::START_ARG);
     // the start at sign-in: no window (see background::START_ARG)
@@ -1003,13 +996,10 @@ pub fn main() {
         shell::note_host_start(&std::env::args().skip(1).collect::<Vec<_>>());
     }
     let arg = std::env::args().nth(1).map(|a| a.trim().trim_matches('"').to_string()).filter(|a| !a.is_empty());
-    let arg = arg.filter(|_| !open_look_settings && pick.is_none() && !bar_preview && !quick_search && !dock && !no_window && !background_start && !snip_only);
+    let arg = arg.filter(|_| !open_look_settings && pick.is_none() && !bar_preview && !quick_search && !dock && !no_window && !background_start);
     // jump list task "New window"
     let new_window = arg.as_deref() == Some(rf_win::jumplist::NEW_WINDOW_ARG);
-    // `--downloads`: HyperDownload's window (a running rustyfiles opens it; a first start opens it beside its own window)
-    let downloads_window = arg.as_deref() == Some(downloads_view::LAUNCH_ARG);
-    // (`--hd-follow=` is not a folder either: it was handed to Explorer, which opened Documents, and the download was never shown)
-    let arg = arg.filter(|_| !new_window && !downloads_window && hd_follow.is_none());
+    let arg = arg.filter(|_| !new_window);
     let win_e = arg.as_deref() == Some(workspace::WIN_E_ARG);
     let explicit_this_pc = win_e || arg.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(workspace::WIN_E_PLACE));
     // Keep the existing This PC target when Win+E starts a fresh process.
@@ -1206,9 +1196,7 @@ pub fn main() {
         _ if open_look_settings => format!("{}{}", settings_view::OPEN_PAGE_PREFIX, settings_arg.as_deref().unwrap_or_default()),
         _ if pick.is_some() => format!("{}{}", picker::PICK_PREFIX, pick.as_deref().unwrap_or_default()),
         _ if new_window => rf_win::jumplist::NEW_WINDOW_ARG.to_string(),
-        _ if downloads_window => downloads_view::LAUNCH_ARG.to_string(),
         _ if quick_search => quick_search::LAUNCH_ARG.to_string(),
-        _ if hd_follow.is_some() => format!("{}{}", hyperdownload::FOLLOW_PREFIX, hd_follow.as_deref().unwrap_or_default()),
         _ if no_window || background_start => search_pipe::START_MSG.to_string(),
         _ if select.is_some() => format!("{}{}", workspace::SELECT_PREFIX, select.as_deref().unwrap_or_default()),
         _ if win_e => workspace::WIN_E_ARG.to_string(),
@@ -1223,7 +1211,7 @@ pub fn main() {
         _ => String::new(),
     };
     // RUSTYFILES_MULTI_INSTANCE=1 skips forwarding (automated tests run several copies).
-    let multi = std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_some() || bar_preview || dock || snip_only;
+    let multi = std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_some() || bar_preview || dock;
     // the dock is a single instance of its own group: a second `--dock` greets the first and ends; the guard lives to the end
     let dock_instance = if dock {
         match dock::acquire() {
@@ -1282,19 +1270,16 @@ pub fn main() {
             rf_win::single_instance::Role::Primary(guard) => Some(guard),
         }
     };
-    let promotable_primary = _instance.is_some() && !multi && !bar_preview && !dock && !snip_only;
+    let promotable_primary = _instance.is_some() && !multi && !bar_preview && !dock;
     let primary_instance = _instance.is_some() && pick.is_none() && !quick_search && !bar_preview && !dock;
     // the pointer motion blur's helper belongs to this process while the Dock is off (see cursor_blur); before the settings load,
     // which starts it. (A test copy beside the real app counts too, so the effect can be tried there.)
-    cursor_blur::MAIN_OWNER.store((primary_instance || multi) && pick.is_none() && !quick_search && !bar_preview && !dock && !snip_only, std::sync::atomic::Ordering::Relaxed);
+    cursor_blur::MAIN_OWNER.store((primary_instance || multi) && pick.is_none() && !quick_search && !bar_preview && !dock, std::sync::atomic::Ordering::Relaxed);
     let (ipc_tx, ipc_rx) = futures::channel::mpsc::unbounded::<String>();
     // second launches: each comes with the acknowledgement it waits for (the other senders of ipc_tx need none)
     let (launch_tx, launch_rx) = futures::channel::mpsc::unbounded::<(String, rf_win::handover::Ack)>();
     // (this process is the first: its own extra folders open as tabs once the window is there, like second launches do)
     // (this process is the first one and was started for a browser download: it is shown once the window is there)
-    if let Some(gid) = &hd_follow {
-        let _ = ipc_tx.unbounded_send(format!("{}{gid}", hyperdownload::FOLLOW_PREFIX));
-    }
     {
         let tx = ipc_tx.clone();
         std::thread::spawn(move || {
@@ -1302,9 +1287,6 @@ pub fn main() {
                 let _ = tx.unbounded_send(folder);
             })
         });
-    }
-    if downloads_window {
-        let _ = ipc_tx.unbounded_send(downloads_view::LAUNCH_ARG.to_string());
     }
     if let Some(rx) = shell_select {
         let tx = ipc_tx.clone();
@@ -1327,7 +1309,7 @@ pub fn main() {
     // (issue 590: files another program makes in %TEMP% for a drag and takes away after it are kept at the drop)
     gpui_windows::dnd_hint::set_drop_keeper(rf_win::vfiles::keep_dropped);
     // (the first window on the CPU renderer or on the card: what this machine was like the last time, see `fast_start`)
-    fast_start::before_app(!dock && !bar_preview && pick.is_none() && !quick_search && !snip_only && !no_window && !open_look_settings);
+    fast_start::before_app(!dock && !bar_preview && pick.is_none() && !quick_search && !no_window && !open_look_settings);
     start_mark("before the app");
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         // (the shell's launches go off this thread: see rf_win::shell::off_ui)
@@ -1405,8 +1387,6 @@ pub fn main() {
             None if bar_preview => taskbar_preview::open(cx),
             // the dock: three islands, no main window
             None if dock => dock::run(dock_messages.take(), cx),
-            // the screen snip alone: it ends by itself when it is over
-            None if snip_only => snip::run_standalone(cx),
             // started for the quick search only: no main window (it quits when that closes,
             // unless running in the background)
             None if quick_search => quick_search::toggle(cx),
@@ -1432,11 +1412,6 @@ pub fn main() {
                 status_center::offer_resume(cx);
             }
         }
-        if snip_only {
-            // nothing else of the app runs in this process; the snip quits it when it is over
-            cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
-            return;
-        }
         if dock {
             // a side process: no updates, no DirectLook, no tray, no drive-eject handler, and no "last window closed" saving of
             // the settings (it only ever reads them); it ends when the dock module quits it
@@ -1459,10 +1434,6 @@ pub fn main() {
         // add-on updates: looked for in the background, offered in the status bar (or installed, when the user wants that)
         if !bar_preview {
             addons_page::start_checks(cx);
-        }
-        // HyperDownload's browser registration, when an older rustyfiles wrote it without an extension id this one knows
-        if std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() && !bar_preview {
-            let _ = std::thread::Builder::new().name("hd-host".into()).spawn(hyperdownload::refresh_host_if_stale);
         }
         // DirectLook ayrı süreç: önceden başlatılır ki ilk Boşluk beklemesin (testlerde değil)
         if cx.global::<settings::Settings>().directlook_enabled && std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() && !bar_preview {

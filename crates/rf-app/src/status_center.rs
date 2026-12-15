@@ -44,8 +44,6 @@ pub struct OpState {
     started: Instant,
     /// A button on the finished operation (the folder organizer's "Geri al"), see [`set_result`].
     action: Option<ResultAction>,
-    /// The button is there while the operation runs too ("İzle" on a video being downloaded), see [`set_live_action`].
-    live: bool,
     /// When it ended (for how long its card stays).
     ended: Option<Instant>,
     /// Speed, time left and the pace chart, fed from the progress reports.
@@ -99,7 +97,6 @@ impl OpState {
             paused,
             started: Instant::now(),
             action: None,
-            live: false,
             ended: None,
             stats: OpStats::default(),
             bytes,
@@ -156,8 +153,6 @@ pub struct Glance {
 }
 
 /// How far an operation is in percent: by its bytes when its engine counts them (a big file, a download), else by its items.
-/// (Discord, a HyperDownload torrent: the status bar said 0% at half way, as a download is one item until it ends; its card, which
-/// goes by the bytes, said 55%.)
 fn percent_of(done: u32, total: u32, (bytes_done, bytes_total): (u64, u64)) -> Option<u32> {
     if bytes_total > 0 {
         return Some((u128::from(bytes_done.min(bytes_total)) * 100 / u128::from(bytes_total)) as u32);
@@ -855,18 +850,6 @@ pub fn set_result(cx: &mut App, id: u64, title: Option<String>, action: Option<R
                 op.title = t;
             }
             op.action = action;
-        }
-        cx.notify();
-    });
-}
-
-/// A button on a running operation that stays when it ends ("İzle": play a video while it downloads).
-pub fn set_live_action(cx: &mut App, id: u64, action: ResultAction) {
-    let Some(entity) = cx.try_global::<OpsGlobal>().map(|g| g.0.clone()) else { return };
-    entity.update(cx, |ops, cx| {
-        if let Some(op) = ops.ops.iter_mut().find(|o| o.id == id) {
-            op.action = Some(action);
-            op.live = true;
         }
         cx.notify();
     });
@@ -1596,189 +1579,6 @@ pub fn compress_level(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std:
     }, Some(Box::new(move |_, cx: &mut App| reread(cx))));
 }
 
-/// Pictures written in another format next to their originals (the converter). Nothing is replaced: a name that is taken gets a
-/// number. The files run a few at a time; one that cannot be read is named when the work ends, and the others are still made.
-pub fn convert_pictures(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::PictureFormat, options: rf_convert::PictureOptions) {
-    let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), format.label());
-    let (reread, noted) = reread_after();
-    start_with(cx, title, move |t| {
-        noted.note_made(&sources.iter().filter_map(|p| p.parent().map(|d| d.to_path_buf())).collect::<Vec<_>>());
-        let progress = |done: u32, total: u32, name: &str| (t.on_progress)(total, done, Some(name.to_string()));
-        let convert = |source: &std::path::Path| crate::convert_cli::menu_picture(source, format, &options);
-        let outcomes = rf_win::convert::pictures_with(&sources, &t.cancel, &progress, &convert);
-        let failed: Vec<(String, String)> = outcomes
-            .iter()
-            .filter_map(|o| o.result.as_ref().err().map(|e| (rf_core::history::display_name(&o.source), format!("{e:#}"))))
-            .collect();
-        for (name, why) in &failed {
-            log::warn!("convert to {}: {name}: {why}", format.label());
-        }
-        match failed.first() {
-            Some((name, why)) => anyhow::bail!(
-                "{}",
-                t!("{n} dosya dönüştürülemedi. İlki: {name}: {why}").replace("{n}", &failed.len().to_string()).replace("{name}", name).replace("{why}", why)
-            ),
-            // (stopped before every file was begun: cancelled, not done)
-            None => Ok(outcomes.len() == sources.len()),
-        }
-    }, Some(Box::new(move |_, cx: &mut App| reread(cx))));
-}
-
-/// Archives into another archive format, each beside itself (`rf_archive::convert`; the converter's step 1e). One after another in one
-/// Status Center entry; the files that could not be converted are said at the end, as for pictures.
-pub fn convert_archives(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_archive::Format) {
-    let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), format.extension());
-    start(cx, title, move |t| {
-        let cancel = t.cancel.clone();
-        let mut failed: Vec<(String, String)> = Vec::new();
-        let n = sources.len() as u64;
-        for (i, source) in sources.iter().enumerate() {
-            if cancel.load(Ordering::Relaxed) {
-                return Ok(false);
-            }
-            let i = i as u64;
-            // (each archive is its share of the bar)
-            let mut prog = |p: rf_archive::Progress| {
-                let total = p.total_bytes.max(1);
-                let done = ((i * 1000 + p.done_bytes.min(total) * 1000 / total) / n.max(1)) as u32;
-                (t.on_progress)(1000, done, Some(p.current));
-            };
-            match rf_archive::convert(source, format, 5, &mut prog, &|| cancel.load(Ordering::Relaxed)) {
-                Ok(_) => {}
-                Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => return Ok(false),
-                Err(e) => {
-                    log::warn!("convert to {}: {}: {e:#}", format.extension(), source.display());
-                    failed.push((rf_core::history::display_name(source), format!("{e:#}")));
-                }
-            }
-        }
-        match failed.first() {
-            Some((name, why)) => anyhow::bail!(
-                "{}",
-                t!("{n} dosya dönüştürülemedi. İlki: {name}: {why}").replace("{n}", &failed.len().to_string()).replace("{name}", name).replace("{why}", why)
-            ),
-            None => Ok(true),
-        }
-    });
-}
-
-/// Text files (plain text, Markdown, HTML) into another of those formats, each beside itself (`rf_convert::convert_text_file`). One
-/// after another in one Status Center entry; the files that could not be converted are said at the end, as for pictures.
-pub fn convert_texts(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::TextFormat) {
-    let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), format.label());
-    start(cx, title, move |t| {
-        let mut failed: Vec<(String, String)> = Vec::new();
-        let n = sources.len() as u32;
-        for (i, source) in sources.iter().enumerate() {
-            if t.cancel.load(Ordering::Relaxed) {
-                return Ok(false);
-            }
-            (t.on_progress)(n, i as u32, Some(rf_core::history::display_name(source)));
-            if let Err(e) = rf_convert::convert_text_file(source, format) {
-                log::warn!("convert to {}: {}: {e:#}", format.label(), source.display());
-                failed.push((rf_core::history::display_name(source), format!("{e:#}")));
-            }
-        }
-        match failed.first() {
-            Some((name, why)) => anyhow::bail!(
-                "{}",
-                t!("{n} dosya dönüştürülemedi. İlki: {name}: {why}").replace("{n}", &failed.len().to_string()).replace("{name}", name).replace("{why}", why)
-            ),
-            None => Ok(true),
-        }
-    });
-}
-
-/// Audio files written in another audio format next to the originals (the converter): one after another, each in a helper process
-/// of its own (`convert_audio`), the bar moving with the time of the file in work. A file that cannot be converted is named when
-/// the work ends, and the others are still made. A cancel ends the helper and removes the half-written file.
-pub fn convert_audio(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::AudioFormat, options: rf_convert::AudioOptions) {
-    let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), format.label());
-    let (reread, noted) = reread_after();
-    start_with(cx, title, move |t| {
-        noted.note_made(&sources.iter().filter_map(|p| p.parent().map(|d| d.to_path_buf())).collect::<Vec<_>>());
-        let mut progress = |overall: f32, name: &str| (t.on_progress)(1000, (overall.clamp(0.0, 1.0) * 1000.0) as u32, Some(name.to_string()));
-        let outcomes = crate::convert_audio::convert_files(&sources, format, &options, &t.cancel, &mut progress);
-        let failed: Vec<(String, String)> = outcomes
-            .iter()
-            .filter_map(|o| o.result.as_ref().err().map(|e| (rf_core::history::display_name(&o.source), format!("{e:#}"))))
-            .collect();
-        for (name, why) in &failed {
-            log::warn!("convert to {}: {name}: {why}", format.label());
-        }
-        match failed.first() {
-            Some((name, why)) => anyhow::bail!(
-                "{}",
-                t!("{n} dosya dönüştürülemedi. İlki: {name}: {why}").replace("{n}", &failed.len().to_string()).replace("{name}", name).replace("{why}", why)
-            ),
-            // (stopped before every file was done: cancelled, not finished)
-            None => Ok(outcomes.len() == sources.len()),
-        }
-    }, Some(Box::new(move |_, cx: &mut App| reread(cx))));
-}
-
-/// Videos into MP4, their sound, a GIF or one picture, each beside itself (`convert_video`: one helper process a file, Windows' Media
-/// Foundation inside). One after another in one Status Center entry with the bar moving by time inside the file; a stop ends the
-/// helper and removes the half file. The files that could not be converted are said at the end, as for pictures.
-pub fn convert_videos(cx: &mut App, sources: Vec<std::path::PathBuf>, target: rf_convert::VideoTarget, options: rf_convert::VideoOptions) {
-    let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), target.label());
-    let (reread, noted) = reread_after();
-    start_with(cx, title, move |t| {
-        noted.note_made(&sources.iter().filter_map(|p| p.parent().map(|d| d.to_path_buf())).collect::<Vec<_>>());
-        let progress = |permille: u32, name: &str| (t.on_progress)(1000, permille, Some(name.to_string()));
-        let outcomes = crate::convert_video::convert_all(&sources, target, &options, &t.cancel, &progress);
-        let failed: Vec<(String, String)> = outcomes
-            .iter()
-            .filter_map(|(source, r)| r.as_ref().err().map(|e| (rf_core::history::display_name(source), format!("{e:#}"))))
-            .collect();
-        for (name, why) in &failed {
-            log::warn!("convert to {}: {name}: {why}", target.label());
-        }
-        match failed.first() {
-            Some((name, why)) => anyhow::bail!(
-                "{}",
-                t!("{n} dosya dönüştürülemedi. İlki: {name}: {why}").replace("{n}", &failed.len().to_string()).replace("{name}", name).replace("{why}", why)
-            ),
-            // (stopped before every file was done: cancelled, not finished)
-            None => Ok(outcomes.len() == sources.len()),
-        }
-    }, Some(Box::new(move |_, cx: &mut App| reread(cx))));
-}
-
-/// Tables and data (CSV, TSV, XLSX, XLS, ODS, JSON) into another table format or an HTML or Markdown table, each beside itself
-/// (`rf_convert::convert_table_file`, run in a helper process per file: see `convert_table`). A file is its share of the bar; the
-/// ones that could not be converted are said at the end, as for pictures.
-pub fn convert_tables(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::TableFormat, options: rf_convert::TableOptions) {
-    let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), format.label());
-    let (reread, noted) = reread_after();
-    start_with(cx, title, move |t| {
-        noted.note_made(&sources.iter().filter_map(|p| p.parent().map(|d| d.to_path_buf())).collect::<Vec<_>>());
-        let mut failed: Vec<(String, String)> = Vec::new();
-        let n = sources.len() as u32;
-        for (i, source) in sources.iter().enumerate() {
-            if t.cancel.load(Ordering::Relaxed) {
-                return Ok(false);
-            }
-            (t.on_progress)(n, i as u32, Some(rf_core::history::display_name(source)));
-            match crate::convert_table::convert_file(source, format, &options, &t.cancel) {
-                Ok(Some(_)) => {}
-                Ok(None) => return Ok(false),
-                Err(e) => {
-                    log::warn!("convert to {}: {}: {e:#}", format.label(), source.display());
-                    failed.push((rf_core::history::display_name(source), format!("{e:#}")));
-                }
-            }
-        }
-        match failed.first() {
-            Some((name, why)) => anyhow::bail!(
-                "{}",
-                t!("{n} dosya dönüştürülemedi. İlki: {name}: {why}").replace("{n}", &failed.len().to_string()).replace("{name}", name).replace("{why}", why)
-            ),
-            None => Ok(true),
-        }
-    }, Some(Box::new(move |_, cx: &mut App| reread(cx))));
-}
-
 /// A place only Windows' own engine reaches: an item of a shell folder (a phone's, `::{...}`) or of an FTP server.
 fn is_shell_name(p: &std::path::Path) -> bool {
     p.to_string_lossy().starts_with("::") || rf_win::ftp::is_ftp(p)
@@ -2183,8 +1983,7 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette, cx: &App) -> AnyEleme
                 .when(ops.read(cx).is_expanded(op.id), |d| {
                     d.child(render_names(&op.names, &p))
                 })
-                .when_some(running.then(|| crate::downloads_view::card_bar(op.id, &p)).flatten(), |d, bar| d.child(bar))
-                .when(running && crate::downloads_view::card_bar(op.id, &p).is_none(), |d| {
+                .when(running, |d| {
                     d.child(
                         div()
                             .h(px(3.))
@@ -2204,7 +2003,7 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette, cx: &App) -> AnyEleme
                         .children(op.current.clone().filter(|_| running).map(|c| {
                             div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(c)
                         }))
-                        .children(op.action.as_ref().filter(|_| !running || op.live).map(|(label, run)| {
+                        .children(op.action.as_ref().filter(|_| !running).map(|(label, run)| {
                             let run = run.clone();
                             div()
                                 .id(("op-act", op.id as usize))

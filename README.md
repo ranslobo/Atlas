@@ -38,16 +38,29 @@ The Cleanly runtime is bundled locally from a separately supplied private checko
 downloaded by Atlas. Do not redistribute the private runtime without permission. If it is
 missing, the app offers Basic file review. The Rust MCP tools below retain their own scopes.
 
+## Open Atlas with Win+E
+
+Select **Open Atlas with Win+E** in Setup to start a small per-user shortcut handler at sign-in.
+It handles only Win+E, even when all Atlas windows are closed. It does not change folder associations,
+the desktop or the taskbar. Run Setup again and clear the box to restore Windows Explorer's shortcut.
+
+## Preview files
+
+Select a picture or PDF in Atlas and press **Space** to preview it. Press **Space** again to close.
+Atlas starts the bundled DirectLook process on demand. Keep directlook.exe next to Atlas.exe.
+
 ## Convert with Filee
 
 Select files and press **Ctrl+&#96; (the ~ key below Esc, without Shift)**, or right-click and choose **Convert with Filee…**
-in Atlas's normal context menu. Change the shortcut in Settings → Keyboard and mouse.
+in Atlas's normal context menu. On Hebrew keyboards use the same physical key below Esc.
+With files selected, Ctrl+~ also opens the wheel. Without a file selection, Ctrl+Shift+&#96; opens the terminal.
+Change the shortcut in Settings → Keyboard and mouse.
 Middle-clicking a file also opens Filee unless disabled in the context menu settings.
 Folders still open in tabs. The Filee wheel chooses presets based on the selection.
 
 The installer bundles the [Filee 2.6.0 portable app and CLI](https://github.com/KnifeLemon/Filee/releases/tag/v2.6.0)
-with its own .NET runtime, license and notices. No Windows menu registration is needed.
-The app can stay in the tray; quit it there before upgrading. Some targets require optional
+with its own .NET runtime, license and notices. Packaging requires Git and the .NET 10 SDK to build the Filee UI with the Atlas cursor patch. The installed app needs neither. No Windows menu registration is needed.
+Finish conversions before upgrading. Setup asks the bundled Filee to exit if it is running. Some targets require optional
 engines. Atlas does not install those automatically. The Atlas command-line `convert` entry
 now uses Filee syntax, e.g. `Atlas.exe convert design.psd --to jpg`.
 
@@ -92,13 +105,13 @@ or CodeGraph indexing is performed by the launcher. No TCP listener is required.
 
     $env:CARGO_PROFILE_DEV_DEBUG='0'
     $env:CARGO_INCREMENTAL='0'
-    cargo +1.99.0 build --locked -p rf-app --bin Atlas --bin atlas-agent -j 8
+    cargo +1.99.0 build --locked -p rf-app --bin Atlas --bin directlook --bin atlas-shortcut --bin atlas-agent -j 8
     # Supply the local Cleanly 0.2.0 tree with node_modules and release/win-unpacked.
     python scripts/cleanly/build.py ..\cleanly-0.2.0 debug
     node scripts/cleanly/test-report.cjs
     ./scripts/package-atlas.ps1  # bundles Filee, Argus and CodeGraph
     python scripts/filee_smoke.py target/debug
-    python scripts/atlas_smoke.py
+    python scripts/atlas_smoke.py  # or --bin-dir <unpacked Atlas directory>
     python scripts/atlas_smoke.py --report
     python scripts/atlas_smoke.py --live
     python scripts/atlas_smoke.py --argus  # with Argus running and AI access on

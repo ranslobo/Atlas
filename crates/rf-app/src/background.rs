@@ -12,7 +12,7 @@ use crate::t;
 /// Set while "Quit" from the tray closes the windows (so closing them really exits).
 static QUITTING: AtomicBool = AtomicBool::new(false);
 static TRAY_ON: AtomicBool = AtomicBool::new(false);
-/// True when this process holds the single-instance lock for the main app (not `--dock`, `--bar-preview`, `--snip`, or multi-instance tests)
+/// True when this process holds the single-instance lock for the main app (not `--dock`, `--bar-preview`, or multi-instance tests)
 /// and may promote itself from a `--pick` / `--quick-search` launch into the full main process.
 static PROMOTABLE_PRIMARY: AtomicBool = AtomicBool::new(false);
 /// True once main-process services (Explorer window catch, Win+E keylayer, state pipe, Dock, organizer, Ferry) have been started.

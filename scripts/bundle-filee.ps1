@@ -19,6 +19,33 @@ if (!(Test-Path "$dir\Filee.exe")) {
     tar.exe -xf $archive -C $dir
     if ($LASTEXITCODE) { throw 'Filee extraction failed' }
 }
+# Filee's first --convert request may arrive before any mouse event. Build the
+# patched UI from the exact portable release; retain its CLI, engines and runtime.
+$revision = 'c85d7a8846fbca556c258a0f047dd044bc5fd525'
+$patch = Join-Path $PSScriptRoot 'filee-cursor.patch'
+$source = Join-Path $cache "Filee-src-$version"
+$publish = Join-Path $cache "Filee-$version-atlas"
+if (!(Test-Path "$source\.git")) {
+    git clone --quiet --depth 1 --branch "v$version" https://github.com/KnifeLemon/Filee.git $source
+    if ($LASTEXITCODE) { throw 'Could not fetch Filee source' }
+}
+if ((git -C $source rev-parse HEAD) -ne $revision) { throw 'Unexpected Filee source revision' }
+git -C $source apply --reverse --check --quiet $patch 2>$null
+if ($LASTEXITCODE) {
+    git -C $source apply $patch
+    if ($LASTEXITCODE) { throw 'Could not apply the Atlas cursor fix' }
+}
+$localSdk = Join-Path $cache 'dotnet10\dotnet.exe'
+$dotnet = if (Test-Path $localSdk) { $localSdk } else { 'dotnet' }
+Push-Location $source
+try {
+    & ./build/fetch-fonts.ps1
+    & $dotnet publish src/Filee.App/Filee.App.csproj -c Release -r win-x64 --self-contained -p:PublishReadyToRun=true -p:FileeRelease=true -o $publish
+    if ($LASTEXITCODE) { throw 'Building the Filee UI requires the .NET 10 SDK' }
+} finally { Pop-Location }
+foreach ($ui in 'Filee.dll','Filee.pdb') {
+    Copy-Item -LiteralPath "$publish\$ui" -Destination "$dir\$ui" -Force
+}
 foreach ($file in 'LICENSE','THIRD-PARTY-NOTICES.md') {
     if (!(Test-Path "$dir\$file")) {
         Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/KnifeLemon/Filee/c85d7a8846fbca556c258a0f047dd044bc5fd525/$file" -OutFile "$dir\$file"

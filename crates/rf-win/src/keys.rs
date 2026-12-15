@@ -12,9 +12,13 @@ pub fn left_button_down() -> bool {
 
 /// Character the current keyboard layout produces for `vk` with Shift held, if printable.
 pub fn shifted_char(vk: u16) -> Option<String> {
+    layout_char(vk, true)
+}
+
+pub fn layout_char(vk: u16, shift: bool) -> Option<String> {
     let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) };
     let mut state = [0u8; 256];
-    state[VK_SHIFT.0 as usize] = 0x80;
+    if shift { state[VK_SHIFT.0 as usize] = 0x80; }
     let mut buf = [0u16; 8];
     // same flags as GPUI's own lookup (0x1: menu active, 0x4: don't touch the keyboard state,
     // so dead keys stay pending for the real typing). A dead key (Turkish Shift+3 = ^)

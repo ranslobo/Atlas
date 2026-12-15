@@ -106,6 +106,7 @@ pub fn weather_alpha(u: f32) -> f32 {
 
 /// The layout of the glass `grown` that has grown out of `island` for a panel whose own rectangle is `panel` (all device px, screen
 /// coordinates). `unit` is device px per side-island dock unit (`host::side_unit`), `scale` the monitor's.
+#[cfg(test)]
 pub fn layout(island: Rect, panel: Rect, grown: Rect, unit: f32, scale: f32, pins_room: f32) -> Layout {
     layout_with_field(island, panel, grown, unit, scale, pins_room, plan::SEARCH_W)
 }

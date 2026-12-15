@@ -153,7 +153,7 @@ impl Panel {
         range.map(|i| {
             let row = h_flex().id(("utility-row", i)).w_full().h(px(50.)).px_3().gap_3().items_center().border_b_1().border_color(p.divider);
             if let Some(c) = self.containers.get(i) {
-                let ports = c.ports.iter().flatten().filter_map(|port| port.public_port.map(|n| format!("{n} → {}", port.private_port)))
+                let ports = c.published_ports().map(|(host, guest)| format!("{host} → {guest}"))
                     .collect::<std::collections::BTreeSet<_>>().into_iter().take(3).collect::<Vec<_>>().join(", ");
                 row.child(div().size(px(8.)).rounded_full().bg(if c.state == "running" { p.accent } else { p.text_tertiary }))
                     .child(v_flex().flex_1().min_w_0()

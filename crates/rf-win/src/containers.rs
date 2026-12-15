@@ -26,6 +26,12 @@ pub struct Port {
     pub private_port: u16,
 }
 
+impl Container {
+    pub fn published_ports(&self) -> impl Iterator<Item = (u16, u16)> + '_ {
+        self.ports.iter().flatten().filter_map(|p| Some((p.public_port?, p.private_port)))
+    }
+}
+
 struct Pipe(std::fs::File, Instant);
 
 impl Read for Pipe {
@@ -96,8 +102,11 @@ mod tests {
     fn containers_framing() {
         assert!(response(&b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n[\r\n1\r\n]\r\n0\r\n\r\n"[..]).unwrap().is_empty());
         assert!(response(&b"HTTP/1.1 500 Error\r\n\r\n[]"[..]).is_err());
-        let data = r#"[{"Names":["/b"],"State":"exited","Status":"Stopped","Image":"db","Ports":null},{"Names":["/a"],"State":"running","Status":"Up","Image":"web"}]"#;
-        assert_eq!(response(format!("HTTP/1.1 200 OK\r\n\r\n{data}").as_bytes()).unwrap()[0].names[0], "/a");
+        let data = r#"[{"Names":["/b"],"State":"exited","Status":"Stopped","Image":"db","Ports":null},{"Names":["/a"],"State":"running","Status":"Up","Image":"web","Ports":[{"PrivatePort":80,"PublicPort":8080},{"PrivatePort":443}]}]"#;
+        let rows = response(format!("HTTP/1.1 200 OK\r\n\r\n{data}").as_bytes()).unwrap();
+        assert_eq!(rows[0].names[0], "/a");
+        assert_eq!(rows[0].published_ports().collect::<Vec<_>>(), [(8080, 80)]);
+        assert_eq!(rows[1].published_ports().next(), None);
     }
     #[test]
     #[ignore = "requires Docker Desktop"]

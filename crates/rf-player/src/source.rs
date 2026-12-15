@@ -105,10 +105,6 @@ pub fn can_open(path: &Path) -> bool {
 }
 
 impl Media {
-    pub(crate) fn from_source(src: SharedSource) -> Media {
-        Media { src }
-    }
-
     pub fn info(&self) -> &MediaInfo {
         self.src.info()
     }

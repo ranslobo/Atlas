@@ -6170,10 +6170,10 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     use crate::installer::State;
     let state = crate::installer::state();
     let text = match &state {
-        State::NotInstalled => t!("Bu kopya kurulum programıyla kurulmadı: güncellemeleri GitHub'dan indirin.").to_string(),
+        State::NotInstalled => String::new(),
         State::Store => t!("Güncellemeleri Microsoft Store getirir.").to_string(),
         State::StoreUpdate => t!("Microsoft Store'da yeni sürüm var.").to_string(),
-        State::Idle => t!("Güncellemeler GitHub'dan gelir.").to_string(),
+        State::Idle => String::new(),
         State::Checking => t!("Denetleniyor…").to_string(),
         State::UpToDate => t!("rustyfiles güncel.").to_string(),
         State::Available(v) => format!("{} {v}", t!("Yeni sürüm var:")),
@@ -6183,7 +6183,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
         State::Failed(e) => format!("{} {e}", t!("Denetlenemedi:")),
     };
     let control = match state {
-        State::NotInstalled => button("upd-web", p, t!("Sürümler sayfası"), |_, _| open_url(RELEASES_URL)),
+        State::NotInstalled => div().into_any_element(),
         // (the app's own page in the Store, Store ID 9N240DPGLG00: its updates are offered there)
         State::Store => h_flex()
             .gap_2()
@@ -6315,16 +6315,6 @@ fn download_update_now(cx: &mut App) {
     .detach();
 }
 
-const REPO_URL: &str = "https://github.com/gelenmedya/rustyfiles";
-const SITE_URL: &str = "https://rustyfiles.com";
-const DISCORD_URL: &str = "https://discord.gg/rustyfiles";
-const ISSUES_URL: &str = "https://github.com/gelenmedya/rustyfiles/issues/new";
-const RELEASES_URL: &str = "https://github.com/gelenmedya/rustyfiles/releases";
-
-fn about_wordmark(p: &Palette) -> AnyElement {
-    div().px_1().py_2().text_2xl().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Atlas").into_any_element()
-}
-
 fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
     let ver = crate::installer::version_full();
     let version = format!("{} {ver}", t!("Sürüm:"));
@@ -6356,7 +6346,6 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         ]
     };
     let mut v = vec![
-        about_wordmark(p),
         card(
             p,
             L::FolderOpen,
@@ -6364,21 +6353,6 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             Some(&version),
             button("copy-ver", p, t!("Kopyala"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("Atlas {ver}")))),
         ),
-        update_card(p, &s),
-        section(p, "Rusty Files · Upstream"),
-        link_row(p, "gh-star", L::Star, t!("GitHub'da yıldız ver"), Some(t!("rustyfiles işinize yarıyorsa başkalarının da bulmasına yardım eder.")), |_, _| open_url(REPO_URL)),
-        link_row(p, "coffee", L::Coffee, t!("Geliştiriciye bir kahve ısmarla"), Some(t!("rustyfiles'ı tek başıma geliştiriyorum; her destek, devam etmeme yardım eder.")), |_, _| open_url(crate::installer::DONATE)),
-        link_row(p, "gh-issue", L::MessageSquare, t!("Hata bildir ya da öneride bulun"), None, |_, _| open_url(ISSUES_URL)),
-        link_row(p, "gh-notes", L::ScrollText, t!("Sürüm notları"), None, |_, _| open_url(RELEASES_URL)),
-        section(p, t!("Topluluk")),
-        link_row(p, "site", L::Globe, t!("Web sitesi"), Some("rustyfiles.com"), |_, _| open_url(SITE_URL)),
-        link_row(p, "discord", L::Users, t!("Discord sunucusu"), Some(t!("Soru sor, fikir paylaş, yeni sürümlerden haberdar ol.")), |_, _| open_url(DISCORD_URL)),
-        div()
-            .px_1()
-            .text_xs()
-            .text_color(p.text_secondary)
-            .child(t!("Rust + GPUI ile yazılmış, hiç donmayan hafif dosya yöneticisi."))
-            .into_any_element(),
         section(p, t!("Yardım ve destek")),
         // in rustyfiles itself: it is a file manager, and the folder opened in File Explorer even with rustyfiles as the default
         // one (issue 1163)
@@ -6421,8 +6395,10 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             cx,
         ),
     ];
-    // (after the update card: the wordmark, the version, the update card)
-    v.splice(3..3, own_updates);
+    // Atlas uses its own portable profile, not the upstream installer or update feed.
+    if std::env::var_os("RUSTYFILES_CONFIG_DIR").is_none() && !matches!(crate::installer::state(), crate::installer::State::NotInstalled) {
+        v.splice(1..1, std::iter::once(update_card(p, &s)).chain(own_updates));
+    }
     v
 }
 

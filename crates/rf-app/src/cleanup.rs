@@ -1,5 +1,5 @@
 //! Review individual files only. Never follow links, touch cloud placeholders,
-//! or fall back to permanent deletion when the Windows bin is unavailable.
+//! The UI uses the bin. Only an approved agent report can request permanent deletion.
 use std::{fs, path::{Path, PathBuf}, os::windows::fs::MetadataExt, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::SystemTime};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,6 +102,57 @@ fn unchanged(i: &Item) -> bool {
         m.is_file() && m.len() == i.bytes && m.modified().ok() == Some(i.modified) && m.created().ok() == Some(i.created))
 }
 
+/// A report binds deletion to the same physical file, not just the path.
+pub struct Snapshot {
+    item: Item,
+    identity: (u32, u32, u32),
+}
+
+fn identity(file: &fs::File) -> Option<(u32, u32, u32)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*};
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.ok()?;
+    if info.nNumberOfLinks != 1 { return None; }
+    Some((info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow))
+}
+
+impl Snapshot {
+    fn open(item: &Item, delete: bool) -> Option<fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, DELETE};
+        if !safe_path(&item.path) { return None; }
+        let mut opts = fs::OpenOptions::new();
+        opts.access_mode(FILE_READ_ATTRIBUTES.0 | if delete { DELETE.0 } else { 0 })
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0);
+        if delete { opts.share_mode(0); }
+        let file = opts.open(&item.path).ok()?;
+        let m = file.metadata().ok()?;
+        (ordinary(&m) && m.is_file() && !m.permissions().readonly() && m.len() == item.bytes &&
+            m.created().ok()? == item.created && m.modified().ok()? == item.modified).then_some(file)
+    }
+
+    pub fn capture(item: &Item) -> Option<Self> {
+        let file = Self::open(item, false)?;
+        Some(Self { item: item.clone(), identity: identity(&file)? })
+    }
+
+    pub fn delete(self) -> Option<u64> {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*};
+        let file = Self::open(&self.item, true)?;
+        if identity(&file)? != self.identity { return None; }
+        // Delete by the verified, exclusive handle. Never retry against a replacement by name.
+        let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+        unsafe {
+            SetFileInformationByHandle(HANDLE(file.as_raw_handle()), FileDispositionInfo,
+                std::ptr::from_ref(&info).cast(), std::mem::size_of_val(&info) as u32)
+        }.ok()?;
+        drop(file);
+        matches!(self.item.path.try_exists(), Ok(false)).then_some(self.item.bytes)
+    }
+}
+
 pub fn recycle(items: Vec<Item>) -> usize {
     let paths: Vec<_> = items.iter().filter(|i| unchanged(i)).map(|i| i.path.clone()).collect();
     if paths.is_empty() || rf_win::fastrecycle::bin_refuses_any(&paths) { return 0; }
@@ -126,10 +177,16 @@ mod tests {
         walk(dir.clone(), 0, true, &AtomicBool::new(false), &mut report);
         assert_eq!(report.items.len(), 1);
         assert!(unchanged(&report.items[0]));
+        let before = Snapshot::capture(&report.items[0]).unwrap();
         fs::write(&file, b"changed").unwrap();
+        assert!(before.delete().is_none());
+        assert!(file.exists());
         assert!(!unchanged(&report.items[0]));
         fs::remove_file(disk).unwrap();
-        fs::remove_file(file).unwrap();
+        report.items.clear();
+        walk(dir.clone(), 0, true, &AtomicBool::new(false), &mut report);
+        assert_eq!(Snapshot::capture(&report.items[0]).unwrap().delete(), Some(7));
+        assert!(!file.exists());
         fs::remove_dir(dir).unwrap();
     }
 }

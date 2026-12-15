@@ -173,7 +173,7 @@ pub static SUBS: [SubInfo; 47] = [
     s(Sub::Developer, Cat::Advanced, L::Code, "Geliştirici", "Düzenleyici, Git durumu", true),
     s(Sub::Diagnostics, Cat::Advanced, L::FileText, "Tanılama", "Günlük dosyası, önbellek, betikler", true),
     s(Sub::Speed, Cat::Advanced, L::Gauge, "Hız testi", "rustyfiles'ın hızını bu bilgisayarda ölçme", true),
-    s(Sub::About, Cat::About, L::Info, "Hakkında", "Sürüm, güncellemeler, lisanslar", true),
+    s(Sub::About, Cat::About, L::Info, "Hakkında", "Sürüm ve lisanslar", true),
 ];
 
 pub fn info(sub: Sub) -> &'static SubInfo {

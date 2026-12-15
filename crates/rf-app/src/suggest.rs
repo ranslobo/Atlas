@@ -2,7 +2,7 @@
 //! Quick setup on Home, and one tip at a time in a strip at the window's foot.
 //!
 //! Nothing is turned on without a click. A tip comes once: answered either way, it does not come back. At most one a day, never
-//! while a copy runs, never beside the star or coffee strip, none at all with "Önerileri gösterme" (Settings › Genel).
+//! while a copy runs, none at all with "Önerileri gösterme" (Settings › Genel).
 
 use crate::settings::Settings;
 
@@ -55,8 +55,6 @@ pub struct Facts {
     pub admin: bool,
     /// A copy, move or delete is running.
     pub busy: bool,
-    /// The star or coffee strip is due: it has the window's foot.
-    pub other_strip: bool,
 }
 
 /// Whether a tip is answered already (either way) or what it offers is on already.
@@ -74,7 +72,7 @@ fn settled(t: Tip, s: &Settings, f: &Facts) -> bool {
 
 /// The tip the strip shows now, if any.
 pub fn due(s: &Settings, f: &Facts) -> Option<Tip> {
-    if s.tips_off || f.busy || f.other_strip || s.first_start_ms == 0 {
+    if s.tips_off || f.busy || s.first_start_ms == 0 {
         return None;
     }
     // one a day: none within a day of the last answer
@@ -171,14 +169,13 @@ mod tests {
     }
 
     #[test]
-    fn a_tip_asked_for_on_screen_comes_first_but_never_beside_another_strip_or_a_copy() {
+    fn a_tip_asked_for_on_screen_comes_first_but_never_beside_a_copy() {
         let mut s = used_for(5, 20);
         note_wanted(Tip::Archives, &mut s);
         note_wanted(Tip::Archives, &mut s);
         assert_eq!(s.tips_waiting.len(), 1, "waits once");
         assert_eq!(due(&s, &at(NOW)), Some(Tip::Archives));
         assert_eq!(due(&s, &Facts { busy: true, ..at(NOW) }), None, "not while a copy runs");
-        assert_eq!(due(&s, &Facts { other_strip: true, ..at(NOW) }), None, "not beside the star or coffee strip");
         answered(Tip::Archives, &mut s, NOW);
         note_wanted(Tip::Archives, &mut s);
         assert!(s.tips_waiting.is_empty(), "an answered tip is not asked for again");
@@ -303,7 +300,7 @@ impl Item {
                 t!("Zip, 7z, rar çift tıklayınca açılır; Windows'un sayfasında rustyfiles'ı seçin"),
             ),
             Item::Dialogs => (L::FolderOpen, t!("Aç / Kaydet pencereleri"), t!("Diğer programların dosya açma ve kaydetme pencereleri rustyfiles ile açılır")),
-            Item::Background => (L::Zap, t!("Arka planda çalış"), t!("Pencere kapanınca da hazır bekler; klasörler birkaç kat hızlı açılır")),
+            Item::Background => (L::Zap, t!("Arka planda çalış"), t!("Pencere kapandıktan sonra Atlas çalışmaya devam eder")),
             Item::StartWithWindows => (L::Power, t!("Windows ile başlat"), t!("Oturum açılınca arka planda başlar")),
             Item::Admin => (
                 L::ShieldCheck,
@@ -512,7 +509,7 @@ impl Tip {
             Tip::Dock => (L::PanelBottom, t!("rustyfiles Dock'unu denemek ister misiniz? Görev çubuğunun yerine geçer, tek anahtarla kapanır."), t!("Dene")),
             Tip::Background => (
                 L::Zap,
-                t!("Arka planda çalışma kapalı, bu yüzden rustyfiles her pencerede sıfırdan başlıyor. Açarsanız klasörler birkaç kat hızlı açılır."),
+                t!("Arka planda çalışma kapalı. Atlas her pencere için yeniden başlar."),
                 t!("Aç"),
             ),
         }
@@ -552,7 +549,6 @@ pub fn strip(p: &Palette, busy: bool, cx: &mut App) -> Option<AnyElement> {
         file_manager: crate::DEFAULT_FM.load(Relaxed),
         admin: crate::admin_helper::ON.load(Relaxed),
         busy,
-        other_strip: crate::installer::star_due(s) || crate::installer::donate_due(s),
     };
     let tip = due(s, &facts)?;
     let (icon, text, yes) = tip.texts();

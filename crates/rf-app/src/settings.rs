@@ -1046,17 +1046,9 @@ pub struct Settings {
     /// The downloaded update version the user put off with Later on its card (issue 2076): it waits for the Restart button
     /// instead of being applied by itself at the next start. A newer version is offered again.
     pub dismissed_update: Option<String>,
-    /// The one-time "star it on GitHub" strip: first start (Unix ms), starts so far, and
-    /// whether it was answered (starred or dismissed).
+    /// First start and launch count for setup tips.
     pub first_start_ms: i64,
     pub starts: u32,
-    pub star_asked: bool,
-    /// The "buy me a coffee" strip, now and then: not before this time (Unix ms; 0 = by the
-    /// first-start rule), never again once turned off, and how many times it was answered (its
-    /// message changes each time).
-    pub donate_next_ms: i64,
-    pub donate_never: bool,
-    pub donate_seen: u32,
     /// Quick setup on Home (`suggest`): closed with its ✕ (it is opened again from Settings › Genel), and the items that cannot
     /// be read back and were clicked (the archives' default app is Windows' own choice).
     pub quick_setup_closed: bool,
@@ -2006,10 +1998,6 @@ impl Default for Settings {
             dismissed_update: None,
             first_start_ms: 0,
             starts: 0,
-            star_asked: false,
-            donate_next_ms: 0,
-            donate_never: false,
-            donate_seen: 0,
             quick_setup_closed: false,
             quick_setup_clicked: Vec::new(),
             tips_off: false,

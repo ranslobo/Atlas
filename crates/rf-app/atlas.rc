@@ -1,5 +1,5 @@
 // App icon: id 1 is what GPUI loads for its windows (platform.rs load_icon).
-1 ICON "assets/rustyfiles.ico"
+1 ICON "assets/atlas.ico"
 
 // The name Windows shows (Open with, Default apps, Task Manager).
 1 VERSIONINFO

@@ -71,7 +71,7 @@ impl Notice {
             Notice::Seasonal => (L::Sparkles, t!("Yılbaşı süsleri hazır: Dock'ta kar, arama kutularında buz. Açmak ister misin?"), t!("Süsleri aç")),
             Notice::Background => (
                 L::Zap,
-                t!("rustyfiles artık pencere kapanınca arka planda hazır bekliyor, böylece klasörler birkaç kat hızlı açılıyor. Bildirim alanında simgesi durur."),
+                t!("Pencere kapandığında Atlas arka planda çalışmaya devam eder. Bildirim alanından çıkabilirsiniz."),
                 t!("Arka planı kapat"),
             ),
             Notice::LiveWallpaper => (

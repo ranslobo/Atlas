@@ -22,7 +22,6 @@ mod fast_start;
 mod bench_view;
 mod brand;
 mod settings_transfer;
-mod donate;
 mod ferry;
 mod addons;
 mod addons_page;
@@ -54,6 +53,7 @@ mod text_menu;
 mod hover_tip;
 pub mod cleanup;
 pub mod codegraph;
+pub mod argus;
 mod utilities;
 mod prop_chooser;
 mod hash_panel;
@@ -1418,7 +1418,6 @@ pub fn main() {
             }
             None => {
                 installer::count_start(cx);
-                donate::refresh();
                 start_mark("opening the window");
                 let start = if explicit_this_pc {
                     start

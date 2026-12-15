@@ -148,7 +148,7 @@ pub fn bench_dir() -> PathBuf {
 /// Until 1.2.0 the speed test measured rustyfiles only from scratch, so a card put a cold rustyfiles beside an Arke or Files that
 /// was already running (a card shared on 2026-12-10: Arke 300 ms *, rustyfiles 509 ms).
 pub fn rustyfiles_warm_app() -> App {
-    let exe = std::env::current_exe().map(|p| p.with_file_name("rustyfiles.exe")).unwrap_or_default();
+    let exe = std::env::current_exe().map(|p| p.with_file_name("Atlas.exe")).unwrap_or_default();
     let cfg = bench_dir().join("rustyfiles-warm");
     App {
         kind: AppKind::Rustyfiles,
@@ -183,7 +183,7 @@ impl Drop for WarmCopy {
 
 /// rustyfiles itself, started fresh with its own settings folder.
 pub fn rustyfiles_app() -> App {
-    let exe = std::env::current_exe().map(|p| p.with_file_name("rustyfiles.exe")).unwrap_or_default();
+    let exe = std::env::current_exe().map(|p| p.with_file_name("Atlas.exe")).unwrap_or_default();
     let cfg = bench_dir().join("rustyfiles-settings");
     App {
         kind: AppKind::Rustyfiles,
@@ -308,14 +308,14 @@ fn prepare_rustyfiles_settings() -> std::io::Result<()> {
     std::fs::create_dir_all(&cfg)?;
     std::fs::write(
         cfg.join("settings.toml"),
-        "restore_session = false\nrun_in_background = false\nauto_update = false\nstar_asked = true\nstarts = 1\n",
+        "restore_session = false\nrun_in_background = false\nauto_update = false\nstarts = 1\n",
     )?;
     // the background copy: kept running, and nothing of its own to do between the runs (no index walk, no DirectLook, no tips)
     let warm = bench_dir().join("rustyfiles-warm");
     std::fs::create_dir_all(&warm)?;
     std::fs::write(
         warm.join("settings.toml"),
-        "restore_session = false\nrun_in_background = true\nauto_update = false\nstar_asked = true\nstarts = 1\nsearch_index = false\nname_index = false\ndirectlook_enabled = false\ntips_off = true\n",
+        "restore_session = false\nrun_in_background = true\nauto_update = false\nstarts = 1\nsearch_index = false\nname_index = false\ndirectlook_enabled = false\ntips_off = true\n",
     )
 }
 
@@ -737,7 +737,6 @@ mod live_100k {
         std::fs::write(cfg.join("settings.toml"), "restore_session = false
 run_in_background = true
 auto_update = false
-star_asked = true
 starts = 1
 search_index = false
 name_index = false
@@ -793,7 +792,6 @@ mod live_arke {
         std::fs::write(cfg.join("settings.toml"), "restore_session = false
 run_in_background = true
 auto_update = false
-star_asked = true
 starts = 1
 search_index = false
 name_index = false
@@ -890,7 +888,7 @@ mod live_all {
         std::fs::create_dir_all(&cfg).unwrap();
         std::fs::write(
             cfg.join("settings.toml"),
-            "restore_session = false\nrun_in_background = true\nauto_update = false\nstar_asked = true\nstarts = 1\nsearch_index = false\nname_index = false\ndirectlook_enabled = false\n",
+            "restore_session = false\nrun_in_background = true\nauto_update = false\nstarts = 1\nsearch_index = false\nname_index = false\ndirectlook_enabled = false\n",
         )
         .unwrap();
         let warm = App {

@@ -1,5 +1,5 @@
 """Smoke test for the local Atlas MCP process (no writes)."""
-import json, subprocess, sys
+import json, subprocess, sys, time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -22,7 +22,25 @@ try:
     assert hello["protocolVersion"] == "2025-11-25" and hello["serverInfo"]["name"] == "atlas"
     send("notifications/initialized",{},None)
     tools = {t["name"] for t in send("tools/list",{})["result"]["tools"]}
-    assert tools - {"codegraph_query"} == {"files_list","containers_list","cleanup_preview"}
+    argus = {n for n in tools if n.startswith("argus_")}
+    assert len(argus) == 10 and {"argus_get_overview","argus_list_processes","argus_get_process"} <= argus
+    assert tools - argus - {"codegraph_query"} == {"files_list","containers_list","cleanup_preview","cleanup_report","cleanup_apply"}
+    assert call("argus_kill_process",pid=0)["error"]["code"]==-32602
+    assert call("cleanup_apply",report_id="invalid",categories=["temp"])["result"]["isError"]
+    if "--argus" in sys.argv:
+        for name, params in [("argus_get_overview",{}),("argus_list_processes",{"sortBy":"memory","limit":3}),("argus_get_process",{"pid":agent.pid})]:
+            # A newly launched agent PID may not be in the current one-second Argus sample yet.
+            for attempt in range(5):
+                result=call(name,**params)["result"]
+                if name != "argus_get_process" or not result.get("isError") or "latest sample" not in str(result): break
+                time.sleep(0.6)
+            assert not result.get("isError"),result
+            assert result["content"]
+            if name=="argus_get_process": assert "atlas-agent" in str(result).lower()
+            print(name,"OK")
+    for bad in ([], ["invalid"], ["temp","temp"], "all"):
+        assert call("cleanup_report",categories=bad)["result"]["isError"]
+    assert call("cleanup_report",delete=True)["result"]["isError"]
     listing=call("files_list",path=".")["result"]["structuredContent"]
     assert any(f["name"]=="rf-app" for f in listing["entries"])
     assert call("files_list",path="../")["result"]["isError"]
@@ -30,6 +48,25 @@ try:
     assert call("delete",path=".")["error"]["code"]==-32602
     assert call("containers_list",engine="other")["result"]["isError"]
     print("MCP: initialize, discovery, scoped listing and refusal checks passed")
+    if "--report" in sys.argv:
+        result = call("cleanup_report")["result"]
+        report = result["structuredContent"]
+        assert json.loads(result["content"][0]["text"]) == report
+        assert [r["category"] for r in report["categories"]] == ["temp","cache","downloads"]
+        for field in ("files","bytes","skipped"):
+            assert report["total"][field] == sum(c[field] for c in report["categories"])
+        for c in report["categories"]:
+            assert c["at_least_100_mib"]["bytes"] <= c["bytes"]
+            assert c["at_least_100_mib"]["files"] <= c["files"]
+        assert report["duplicates"]["extra_copy_bytes"] <= report["total"]["bytes"]
+        assert "path" not in result["content"][0]["text"]
+        assert call("cleanup_apply",report_id=report["report_id"],categories=["invalid"])["result"]["isError"]
+        assert call("cleanup_apply",report_id=report["report_id"],categories=[])["result"]["isError"]
+        print(json.dumps(report))
+        selected = call("cleanup_report",categories=["cache","temp"])["result"]["structuredContent"]
+        assert {r["category"] for r in selected["categories"]} == {"temp","cache"}
+        assert selected["total"]["bytes"] == sum(c["bytes"] for c in selected["categories"])
+        print("Selected preview:", selected["total"])
     if "--live" in sys.argv:
         rows=call("containers_list",engine="desktop")["result"]["structuredContent"]
         ids=subprocess.check_output(["docker","-H","npipe:////./pipe/dockerDesktopLinuxEngine","ps","-a","--format","{{.Names}}"],text=True).splitlines()

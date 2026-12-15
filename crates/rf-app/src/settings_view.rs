@@ -2114,7 +2114,7 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 (t!("Kısayol oluştur"), m.create_shortcut, |s, v| s.menu.create_shortcut = v),
                 (t!("Kenar çubuğuna sabitle"), m.pin, |s, v| s.menu.pin = v),
                 (t!("Sıkıştır / Çıkar"), m.compress, |s, v| s.menu.compress = v),
-                (t!("Dönüştür"), m.convert, |s, v| s.menu.convert = v),
+                (t!("Filee ile dönüştür…"), m.convert, |s, v| s.menu.convert = v),
                 (t!("Etiketler"), m.tags, |s, v| s.menu.tags = v),
                 (t!("Seç"), m.select, |s, v| s.menu.select = v),
                 (t!("Rafa ekle"), m.shelf, |s, v| s.menu.shelf = v),
@@ -2143,8 +2143,8 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     v.push(card(
         p,
         L::Replace,
-        t!("Dönüştürme halkası"),
-        Some(t!("Bir dosyaya orta tıklayınca ya da dosyaları sürüklerken geldikleri klasörde bir an durunca biçimler imlecin çevresinde açılır. Bir biçimde uzun durunca dönüştürme ayarları açılır.")),
+        t!("Orta tıklamayla Filee"),
+        Some(t!("Dosyaya orta tıklayınca Filee biçimlerini aç.")),
         sw("convert-ring", p, s.menu.convert_ring, |s, v| s.menu.convert_ring = v),
     ));
     v.push(card(

@@ -24,7 +24,7 @@ try:
     tools = {t["name"] for t in send("tools/list",{})["result"]["tools"]}
     argus = {n for n in tools if n.startswith("argus_")}
     assert len(argus) == 10 and {"argus_get_overview","argus_list_processes","argus_get_process"} <= argus
-    assert tools - argus - {"codegraph_query"} == {"files_list","containers_list","cleanup_preview","cleanup_report","cleanup_apply"}
+    assert tools - argus - {"codegraph_query"} == {"files_list","containers_list","cleanup_preview","cleanup_report","cleanup_apply","filee_formats","filee_convert"}
     assert call("argus_kill_process",pid=0)["error"]["code"]==-32602
     assert call("cleanup_apply",report_id="invalid",categories=["temp"])["result"]["isError"]
     if "--argus" in sys.argv:

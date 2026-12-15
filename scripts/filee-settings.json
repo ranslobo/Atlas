@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 119,
+  "startWithSystem": false,
+  "contextMenuEnabled": false,
+  "checkForUpdates": false,
+  "firstRunCompleted": true,
+  "whatsNewSeenVersion": "2.6.0",
+  "theme": { "reduceMotion": true },
+  "paused": true,
+  "triggers": [],
+  "keepHistory": false
+}

@@ -166,6 +166,7 @@ pub fn custom_keys(action: &str, cx: &App) -> Option<String> {
 const MENU_KEYS: &[(&str, &str)] = &[
     ("Enter", "OpenSelected"),
     ("Ctrl+V", "PasteItems"),
+    ("Ctrl+`", "FileeConvert"),
     ("Ctrl+Shift+C", "CopyPath"),
     ("Ctrl+Alt+D", "DuplicateItems"),
     ("Shift+Del", "DeletePermanently"),

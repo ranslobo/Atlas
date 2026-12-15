@@ -11,7 +11,39 @@ fn command() -> io::Result<Command> {
     Ok(cmd)
 }
 
+// The portable Argus UI has its own daily star request, independent of Atlas.
+// Seed only the Atlas identifier. Do not touch Argus' standalone profile.
+fn quiet_profile(dir: &std::path::Path) -> io::Result<()> {
+    let path = dir.join("preferences.json");
+    let mut root: serde_json::Map<String, Value> = match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Default::default(),
+        Err(e) => return Err(e),
+    };
+    let prefs = root.entry("values").or_insert_with(|| json!({})).as_object_mut()
+        .ok_or_else(|| io::Error::other("Invalid Argus preferences"))?;
+    if prefs.get("star.remind") == Some(&Value::Bool(false)) &&
+        prefs.get("portable.noticed") == Some(&Value::Bool(true)) {
+        return Ok(());
+    }
+    prefs.insert("star.remind".into(), Value::Bool(false));
+    prefs.insert("portable.noticed".into(), Value::Bool(true));
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!("atlas-prefs-{}.tmp", std::process::id()));
+    let mut f = std::fs::File::create_new(&tmp)?;
+    let result = (|| {
+        serde_json::to_writer_pretty(&mut f, &root)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, &path)
+    })();
+    if result.is_err() { let _ = std::fs::remove_file(tmp); }
+    result
+}
+
 pub fn open() -> io::Result<()> {
+    let roaming = dirs::config_dir().ok_or_else(|| io::Error::other("Argus profile directory unavailable"))?;
+    quiet_profile(&roaming.join(PROFILE))?;
     command()?.args(["--page", "processes"]).spawn()?;
     Ok(())
 }

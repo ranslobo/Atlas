@@ -1,0 +1,60 @@
+.body{padding-top:12px}
+:root[data-theme=dark] .nav{margin:0 0 8px 8px;padding-top:12px}
+:root[data-theme=dark] .nav-drag{display:none}
+.main{padding:8px 22px 12px 18px}
+.ac{display:flex;flex-direction:column;gap:12px;height:100%;font-size:14px;min-height:530px}
+.ac :is(h1,h2,p){margin:0}
+.ac h1{font-size:27px;letter-spacing:-1px}
+.ac h2{font-size:20px}
+.ac p,.ac small,.ac time,.ac-bin,.ac-pages{font-size:12.5px;color:var(--ink-3);line-height:1.5;margin-top:2px}
+.ac button:not(.btn){border:none;background:none;font:inherit;color:inherit;cursor:pointer;text-align:left;padding:0}
+.ac button:disabled{opacity:.54;cursor:default}
+.ac header,.ac footer,.ac-tools,.ac-group,.ac-group button,.ac-detail,.ac-summary,.ac-file,.ac-legend button,.ac-bin,.ac-pages,.ac dialog>div{display:flex;align-items:center;gap:14px}
+.ac header,.ac footer,.ac-bin,.ac dialog>div{justify-content:space-between}
+.ac-start{flex:1;display:grid;justify-items:center;align-content:center;gap:16px;text-align:center}
+.ac-start p{max-width:430px;overflow-wrap:anywhere;font-size:15px}
+.ac-start progress{width:55%;accent-color:#a887ed}
+.ac-orbit,.ac-ring,.ac-ring span,.ac-symbol{display:grid;place-items:center;border-radius:50%}
+.ac-orbit{width:112px;height:112px;background:linear-gradient(145deg,#e2c6ff,#7a56dd);color:white;box-shadow:0 12px 50px #9b7dfa4d,inset 0 2px 4px #ffffff73}
+.ac-orbit svg{width:48px;height:48px}
+.ac-summary,.ac-detail{padding:16px 22px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(110deg,#a890fa26,#7698ec12)}
+.ac-ring{width:86px;height:86px;flex:none}
+.ac-ring span{background:var(--paper);width:68px;height:68px}
+.ac-ring svg{width:27px;height:27px}
+.ac-summary strong{display:block;font-size:30px;letter-spacing:-1.2px}
+.ac-summary small{font-size:10px;letter-spacing:1.8px;font-weight:700}
+.ac-legend{margin-left:auto;width:44%;display:grid;gap:8px}
+.ac-legend button{font-size:13px!important;gap:8px}
+.ac-legend i{width:9px;height:9px;border-radius:3px;flex:none}
+.ac-legend b,.ac-tools b,.ac-file button:first-of-type,.ac-detail div,.ac footer>div,.ac-group button div{flex:1;min-width:0}
+.ac-legend b{text-align:right}
+.ac-tools{padding:4px 12px;font-size:13px}
+.ac :is(.ac-tools,.ac-bin,.ac-pages) button{font-weight:600;color:#7654be}
+[data-theme=dark] .ac :is(.ac-tools,.ac-bin,.ac-pages) button{color:#d2b6ff}
+.ac :is(.ac-tools,.ac-bin,.ac-pages,.ac-legend) button:hover{text-decoration:underline}
+.ac-list{flex:1;overflow-y:auto;min-height:0;scrollbar-gutter:stable}
+.ac-group,.ac-file,.ac-bin{padding:0 12px;border-bottom:1px solid var(--line);min-height:60px}
+.ac-group:hover,.ac-file:hover{background:#a78be912;border-radius:10px}
+.ac-group button{flex:1;min-height:59px}
+.ac-group button>span:last-child{font-size:23px;color:var(--ink-3)}
+.ac-symbol{background:color-mix(in srgb,currentColor 13%,transparent);height:36px;width:36px;border-radius:11px}
+.ac-symbol svg{width:21px;height:21px}
+.ac-group strong,.ac-file>b{width:85px;text-align:right;font-variant-numeric:tabular-nums}
+.ac-group em{font-style:normal;font-size:12px;color:#b3600d;background:#fba23e21;padding:3px 10px;border-radius:20px}
+.ac-group em.safe{color:#147c67;background:#3bcdaf1d}
+[data-theme=dark] .ac-group em{color:#ffca90}
+[data-theme=dark] .ac-group em.safe{color:#73dfc5}
+.ac-detail input{color:inherit;background:var(--paper);border:1px solid var(--line);padding:9px;border-radius:9px}
+.ac-file :is(p,button b){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ac-pages{justify-content:flex-end}
+.ac footer{padding:12px 0 4px;border-top:1px solid var(--line)}
+.ac footer b{font-size:17px}
+.ac dialog{margin:auto;background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:18px;padding:24px;width:460px;box-shadow:0 20px 80px #0006}
+.ac dialog::backdrop{background:#11121aaa;backdrop-filter:blur(4px)}
+.ac dialog p{margin:12px 0;font-size:14px}
+.ac dialog>div{padding:5px 0}
+.ac dialog footer{margin-top:12px}
+.ac dialog .danger{background:#bd3346;color:white}
+.ac dialog>strong{display:block;margin-top:6px;color:var(--ink-2)}
+.ac .ac-file button:first-of-type{overflow:hidden}
+.ac-file button:first-of-type:focus-visible{outline:2px solid #ab91fb}

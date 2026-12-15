@@ -128,6 +128,7 @@ fn commands() -> Vec<Cmd> {
         cmd!("Diğer panele kopyala", "Shift+F5", L::CopyPlus, CopyToOtherPane),
         cmd!("Diğer panele taşı", "Shift+F6", L::MoveRight, MoveToOtherPane),
         cmd!("Geri al", "Ctrl+Z", L::Undo2, Undo),
+        cmd!("Filee ile dönüştür…", "Ctrl+`", L::Replace, FileeConvert),
         cmd!("Yolu kopyala", "Ctrl+Shift+C", L::Link, CopyPath),
         cmd!("Adı kopyala", "", L::ClipboardCopy, CopyName),
         cmd!("Adı uzantısız kopyala", "", L::TextCursorInput, CopyNameWithoutExtension),

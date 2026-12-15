@@ -11,6 +11,9 @@ enum Page { Engine(Engine), Files(Kind) }
 pub struct Panel {
     owner: WeakEntity<Workspace>,
     focus: FocusHandle,
+    host: Option<crate::cleanly::Host>,
+    embedded: bool,
+    scale: f32,
     root: Option<PathBuf>,
     page: Page,
     containers: Vec<Container>,
@@ -33,10 +36,35 @@ impl Panel {
         window.focus(&focus, cx);
         let page = if containers { Page::Engine(Engine::Kiri) } else { Page::Files(Kind::Temp) };
         let mut panel = Self {
-            owner, root, focus, page, containers: vec![], files: Default::default(), selected: Default::default(),
+            owner, root, focus, page, embedded: !containers, scale: window.scale_factor(), host: None, containers: vec![], files: Default::default(), selected: Default::default(),
             status: String::new(), cancel: Default::default(), confirm: false, moving: false, scroll: UniformListScrollHandle::new(),
         };
-        panel.load(page, cx);
+        if containers {
+            panel.load(page, cx);
+        } else {
+            panel.status = "Opening Cleanly…".into();
+            match crate::cleanly::Host::start(window) {
+                Err(e) => panel.status = format!("Cleanly unavailable: {e}"),
+                Ok(host) => {
+                    panel.host = Some(host);
+                    cx.spawn(async move |this, cx| {
+                        loop {
+                            cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
+                            let Ok(true) = this.update(cx, |v, cx| {
+                                let Some(host) = &mut v.host else { return false };
+                                if let Err(e) = host.update(v.scale) {
+                                    v.status = e;
+                                    v.host = None;
+                                    cx.notify();
+                                    return false;
+                                }
+                                true
+                            }) else { break };
+                        }
+                    }).detach();
+                }
+            }
+        }
         panel
     }
 
@@ -99,22 +127,22 @@ impl Panel {
         }).detach();
     }
 
-    fn recycle(&mut self, cx: &mut Context<Self>) {
+    fn delete_selected(&mut self, cx: &mut Context<Self>) {
         if self.moving || self.selected.is_empty() { return; }
         if !self.confirm { self.confirm = true; cx.notify(); return; }
         let items: Vec<_> = self.selected.iter().map(|i| self.files.items[*i].clone()).collect();
         let n = items.len();
         self.moving = true;
         self.confirm = false;
-        self.status = t!("Taşınıyor…").into();
+        self.status = "Deleting…".into();
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let done = cx.background_spawn(async move { cleanup::recycle(items) }).await;
+            let done = cx.background_spawn(async move { items.iter().filter_map(cleanup::Snapshot::capture).filter_map(|s| s.delete()).count() }).await;
             let _ = this.update(cx, |v, cx| {
                 v.moving = false;
                 v.selected.clear();
                 v.files.items.clear();
-                v.status = format!("{done}/{n} {}  ·  {}", t!("geri dönüşüm kutusuna taşındı"), t!("Yenile"));
+                v.status = format!("{done}/{n} {}  ·  {}", "permanently deleted", t!("Yenile"));
                 cx.notify();
             });
         }).detach();
@@ -163,6 +191,22 @@ pub(crate) fn button(id: &'static str, text: &'static str, on: bool, p: Palette)
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
+        if self.embedded {
+            self.scale = window.scale_factor();
+            return v_flex().id("cleanly-host").absolute().inset_0().occlude().track_focus(&self.focus)
+                .bg(p.card_bg).text_color(p.text).text_sm()
+                .child(h_flex().h(px(48.)).px_4().gap_3().items_center()
+                    .child(button("exit-cleanly", "‹  Atlas", false, p).on_click(cx.listener(|v, _, w, cx| v.close(w, cx, false))))
+                    .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child("Cleanly"))
+                    .when(self.host.is_none(), |d| d.child(button("file-review", "Basic file review", false, p).on_click(cx.listener(|v, _, w, cx| {
+                        v.host = None;
+                        v.embedded = false;
+                        w.focus(&v.focus, cx);
+                        v.load(Page::Files(Kind::Temp), cx);
+                    })))))
+                .child(div().flex_1().flex().justify_center().items_center().child(self.status.clone()))
+                .into_any_element();
+        }
         let files = matches!(self.page, Page::Files(_));
         let mut bar = h_flex().gap_2().items_center().flex_wrap();
         for (id, label, page) in [
@@ -180,13 +224,23 @@ impl Render for Panel {
             bar = bar.child(button("duplicates", t!("Kopyalar"), false, p).on_click(cx.listener(|v, _, w, cx| v.close(w, cx, true))));
         }
         let n = self.files.items.len() + self.containers.len();
+        if files && n > 0 && !self.moving {
+            bar = bar.child(button("select-files", if self.selected.len() == n { "Clear selection" } else { "Select all" }, false, p)
+                .on_click(cx.listener(|v, _, _, cx| {
+                    if v.moving { return; }
+                    v.confirm = false;
+                    if v.selected.len() == v.files.items.len() { v.selected.clear(); }
+                    else { v.selected = (0..v.files.items.len()).collect(); }
+                    cx.notify();
+                })));
+        }
         let mut footer = h_flex().gap_2().items_center().px_4().py_3().bg(p.hover);
         if !self.selected.is_empty() && !self.moving {
             let bytes = self.selected.iter().map(|i| self.files.items[*i].bytes).sum();
             footer = footer.child(div().flex_1().child(format!("{} · {}", crate::i18n::items(self.selected.len()), rf_core::format::size(bytes))))
                 .when(self.confirm, |d| d.child(button("cancel", t!("İptal"), false, p).on_click(cx.listener(|v, _, _, cx| { v.confirm = false; cx.notify(); }))))
-                .child(button("move", if self.confirm { t!("Taşımayı onayla") } else { t!("Geri dönüşüm kutusuna taşı") }, true, p)
-                    .on_click(cx.listener(|v, _, _, cx| v.recycle(cx))));
+                .child(button("move", if self.confirm { "Confirm permanent deletion" } else { "Delete permanently" }, true, p)
+                    .on_click(cx.listener(|v, _, _, cx| v.delete_selected(cx))));
         } else if files {
             let path = self.root.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| t!("Önce bir klasör açın").into());
             footer = footer.child(div().truncate().text_color(p.text_secondary).child(format!("{}: {path}", t!("Kopyalar"))));
@@ -200,6 +254,11 @@ impl Render for Panel {
             .bg(hsla(0.,0.,0.,0.35)).track_focus(&self.focus)
             .capture_key_down(cx.listener(|v, e: &KeyDownEvent, w, cx| {
                 cx.stop_propagation();
+                if !v.moving && e.keystroke.modifiers.control && e.keystroke.key == "a" {
+                    v.confirm = false;
+                    v.selected = (0..v.files.items.len()).collect();
+                    cx.notify();
+                }
                 if e.keystroke.key == "escape" { v.close(w, cx, false); }
             }))
             .child(v_flex().w(px(860.)).max_w(relative(0.94)).h(px(590.)).max_h(relative(0.9)).rounded(theme::RADIUS)
@@ -215,6 +274,6 @@ impl Render for Panel {
                     .child(div().w(relative(0.26)).child(t!("Yayınlanan bağlantı noktaları")))
                     .child(div().w(relative(0.29)).child(t!("Durum")))))
                 .child(uniform_list("utilities", n, cx.processor(|v, range, window, cx| v.rows(range, window, cx))).track_scroll(&self.scroll).w_full().min_h_0().flex_1().px_2())
-                .child(footer))
+                .child(footer)).into_any_element()
     }
 }

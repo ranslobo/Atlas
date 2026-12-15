@@ -628,10 +628,9 @@ pub struct MenuPrefs {
     pub create_shortcut: bool,
     pub pin: bool,
     pub compress: bool,
-    /// "Dönüştür": pictures into another format, next to the originals (the converter).
+    /// Show Convert with Filee in the regular context menu.
     pub convert: bool,
-    /// The convert ring: resting while dragging files over the folder they come from shows their target formats around the
-    /// pointer, and letting go on one converts them (the converter's step 1c, Filee-style).
+    /// Open Filee on middle-click (the previous ring preference).
     pub convert_ring: bool,
     pub tags: bool,
     /// "Seç": select all, none, invert (Discord, 2026-11-29: "a new context sub menu that gives you options to quickly select/de-select

@@ -1,4 +1,4 @@
-//! Local stdio tools. Only cleanup_apply can change files, from the last report.
+//! Local stdio tools. Filee writes new outputs. Cleanup applies only to the last report.
 use std::io::{self, BufRead, Write};
 use std::path::{Component, Path};
 use rf_app::cleanup::{self, Kind};
@@ -30,6 +30,14 @@ fn tools() -> Value {
                     "description":"Omit for all, or preview a selection."}
             }},
             "annotations":{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+        }),
+        tool("filee_formats","List Filee targets for a file under the root. targets are available; needsEngines lists optional dependencies.", "path",json!({"type":"string","minLength":1})),
+        json!({
+            "name":"filee_convert",
+            "description":"Convert one file under the configured root with Filee, e.g. design.psd to jpg. Creates a new output beside the original without overwriting. Use filee_formats for supported targets.",
+            "inputSchema":{"type":"object","additionalProperties":false,"required":["path","to"],"properties":{
+                "path":{"type":"string","minLength":1},"to":{"type":"string","minLength":1}}},
+            "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
         }),
         tool("files_list","List up to 200 names and sizes under the configured root. Use . for the root.", "path",json!({"type":"string"})),
         tool("containers_list","List running and stopped local containers, status, images and port mappings. Never starts an engine.", "engine",json!({"type":"string","enum":["kiri","desktop"]})),
@@ -172,6 +180,9 @@ fn cleanup_report(args: &Value, current: &mut Plan) -> Result<Value, String> {
 }
 
 fn call(root: &Path, name: &str, a: &Value, plan: &mut Plan) -> Result<Value, String> {
+    if matches!(name, "filee_formats" | "filee_convert") {
+        return rf_app::filee::agent(root, a, name == "filee_convert");
+    }
     if name == "cleanup_report" { return cleanup_report(a, plan); }
     if name == "cleanup_apply" { return plan.apply(a); }
     if !a.as_object().is_some_and(|o| o.len() == 1) { return Err("Expected one argument".into()); }

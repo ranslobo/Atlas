@@ -1,0 +1,17 @@
+--- a/src/Filee.App/App.axaml.cs
++++ b/src/Filee.App/App.axaml.cs
+@@ -485,6 +485,14 @@
+         options.DeleteListFile();
+         if (options.ConvertFiles.Count > 0)
+         {
++            // Atlas passes the complete selection in one request, even for --convert-list.
++            // Only Explorer's per-file shell launches need to join an existing wheel.
++            if (!AppHost.Get<UserDataStore>().Settings.ContextMenuEnabled)
++            {
++                var (x, y) = LaunchCursor();
++                AppHost.Get<RadialController>().ShowForFiles(x, y, options.ConvertFiles);
++                return;
++            }
+             // Explorer may start one process per selected file: the first one brings the selection, or (when it can't
+             // be read) they are collected for a moment and later ones join the donut (see OpenPendingFiles).
+             _launches ??= new SelectionLaunches(ReadSelectionForLaunch);

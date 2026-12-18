@@ -1,5 +1,5 @@
 # The app and CLI share Filee's self-contained runtime, not a system installation.
-param([string]$Destination = "$PSScriptRoot\..\target\debug")
+param([string]$Destination = "$PSScriptRoot\..\target\debug", [switch]$TestWheel)
 $ErrorActionPreference = 'Stop'
 $cache = "$PSScriptRoot\..\target\plus-cache"
 $version = '2.6.0'
@@ -22,7 +22,6 @@ if (!(Test-Path "$dir\Filee.exe")) {
 # Filee's first --convert request may arrive before any mouse event. Build the
 # patched UI from the exact portable release; retain its CLI, engines and runtime.
 $revision = 'c85d7a8846fbca556c258a0f047dd044bc5fd525'
-$patch = Join-Path $PSScriptRoot 'filee-cursor.patch'
 $source = Join-Path $cache "Filee-src-$version"
 $publish = Join-Path $cache "Filee-$version-atlas"
 if (!(Test-Path "$source\.git")) {
@@ -30,16 +29,24 @@ if (!(Test-Path "$source\.git")) {
     if ($LASTEXITCODE) { throw 'Could not fetch Filee source' }
 }
 if ((git -C $source rev-parse HEAD) -ne $revision) { throw 'Unexpected Filee source revision' }
-git -C $source apply --reverse --check --quiet $patch 2>$null
-if ($LASTEXITCODE) {
-    git -C $source apply $patch
-    if ($LASTEXITCODE) { throw 'Could not apply the Atlas cursor fix' }
+foreach ($name in 'filee-cursor.patch','filee-selection.patch') {
+    $patch = Join-Path $PSScriptRoot $name
+    git -C $source apply --reverse --check --quiet $patch 2>$null
+    if ($LASTEXITCODE) {
+        git -C $source apply $patch
+        if ($LASTEXITCODE) { throw "Could not apply $name" }
+    }
 }
 $localSdk = Join-Path $cache 'dotnet10\dotnet.exe'
 $dotnet = if (Test-Path $localSdk) { $localSdk } else { 'dotnet' }
 Push-Location $source
 try {
     & ./build/fetch-fonts.ps1
+    if ($TestWheel) {
+        Copy-Item "$PSScriptRoot\AtlasWheelTests.cs" tests/Filee.App.Tests/AtlasWheelTests.cs -Force
+        & $dotnet test tests/Filee.App.Tests/Filee.App.Tests.csproj --filter FullyQualifiedName~AtlasWheelTests
+        if ($LASTEXITCODE) { throw 'Filee wheel selection test failed' }
+    }
     & $dotnet publish src/Filee.App/Filee.App.csproj -c Release -r win-x64 --self-contained -p:PublishReadyToRun=true -p:FileeRelease=true -o $publish
     if ($LASTEXITCODE) { throw 'Building the Filee UI requires the .NET 10 SDK' }
 } finally { Pop-Location }

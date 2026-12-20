@@ -53,7 +53,7 @@ impl Viewer for ImageViewer {
     fn prepare(&mut self, f: &Probe, cx: &mut App) -> Prepared {
         let name = super::file_name(&f.path);
         let raw = rf_win::look::decode::is_raw(&f.ext);
-        let dims = if raw { None } else { rf_win::look::decode::dimensions(&f.path) };
+        let dims = if raw || rf_win::design::is_indesign(&f.ext) { None } else { rf_win::look::decode::dimensions(&f.path) };
         let path = f.path.clone();
         self.cleanup();
         let active = Rc::new(Cell::new(true));
@@ -325,7 +325,14 @@ impl ImageView {
             }
         })
         .detach();
-        if raw {
+        if rf_win::design::is_indesign(&crate::look::viewer::Probe::ext_of(&path)) {
+            // An icon from the shell would hide the missing-preview message.
+            let load = cx.background_spawn(async move { rf_win::look::decode::decode_picture(&path, MAX_SIDE).map(ready) });
+            v._tasks.push(cx.spawn(async move |this, cx| {
+                let result = load.await;
+                let _ = this.update(cx, |v, cx| v.loaded(result, None, cx));
+            }));
+        } else if raw {
             let load = cx.background_spawn(async move {
                 let stamp = FileStamp::read(&path);
                 let preview = rf_win::look::decode::decode_raw_preview(&path, RAW_PREVIEW_SIDE)?;
@@ -688,6 +695,7 @@ impl Render for ImageView {
             }
             root = root.child(gpui_kit::img(img_src).absolute().left(px(ox)).top(px(oy)).w(px(shown.0)).h(px(shown.1)).object_fit(ObjectFit::Fill));
         } else if let State::Failed(e) = &self.state {
+            let indesign = rf_win::design::is_indesign(&crate::look::viewer::Probe::ext_of(&self.path));
             root = root.child(
                 v_flex()
                     .size_full()
@@ -695,8 +703,10 @@ impl Render for ImageView {
                     .justify_center()
                     .gap_2()
                     .text_color(fg)
-                    .child(t!("Bu resim açılamadı"))
-                    .child(div().text_xs().opacity(0.7).child(e.clone())),
+                    .child(if indesign { t!("InDesign önizlemesi bulunamadı") } else { t!("Bu resim açılamadı") })
+                    .child(div().text_xs().opacity(0.7).child(if indesign {
+                        t!("Dosyayı InDesign’da önizlemeyle kaydedin.").to_string()
+                    } else { e.clone() })),
             );
         }
         if let Some(l) = label {

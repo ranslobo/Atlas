@@ -47,6 +47,9 @@ the desktop or the taskbar. Run Setup again and clear the box to restore Windows
 ## Preview files
 
 Select a picture or PDF in Atlas and press **Space** to preview it. Press **Space** again to close.
+For InDesign documents (.indd), templates (.indt) and IDML packages (.idml), Space shows the
+first embedded preview without launching Adobe InDesign. Its size and detail depend on the saved
+preview. If none is available, enable previews in InDesign and save the document again.
 Atlas starts the bundled DirectLook process on demand. Keep directlook.exe next to Atlas.exe.
 
 ## Convert with Filee

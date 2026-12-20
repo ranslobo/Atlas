@@ -1533,6 +1533,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Renkleri ters çevir", "Invert colors"),
     ("EXIF bilgisi", "EXIF info"),
     ("Zemin: koyu/açık", "Background: dark/light"),
+    ("InDesign önizlemesi bulunamadı", "No readable InDesign preview"),
+    ("Dosyayı InDesign’da önizlemeyle kaydedin.", "Save the document with previews enabled in InDesign."),
     ("Bu resim açılamadı", "This image could not be opened"),
     ("rustyfiles'ta aç", "Open in rustyfiles"),
     ("arşivi", "archive"),

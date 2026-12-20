@@ -1,5 +1,5 @@
 //! The picture a design program saves inside its file, for files Windows can't draw itself:
-//! CorelDRAW, Illustrator, EPS, Figma, Krita, OpenRaster, Sketch, Adobe XD, XMind, Paint.NET,
+//! CorelDRAW, Illustrator, InDesign, EPS, Figma, Krita, OpenRaster, Sketch, Adobe XD, XMind, Paint.NET,
 //! Pixso, Procreate. The program writes it so that a file manager can show the design without
 //! the program; we read only that picture (one ZIP entry, one TIFF section, one XMP packet), never
 //! the drawing itself.
@@ -17,7 +17,7 @@ use std::time::SystemTime;
 use image::RgbaImage;
 
 /// Design files whose embedded picture we show (lower case, no dot).
-pub const EXTENSIONS: &[&str] = &["cdr", "cdrt", "ai", "eps", "epsf", "fig", "kra", "ora", "sketch", "xd", "xmind", "pdn", "pip", "pix", "procreate"];
+pub const EXTENSIONS: &[&str] = &["cdr", "cdrt", "ai", "indd", "indt", "idml", "eps", "epsf", "fig", "kra", "ora", "sketch", "xd", "xmind", "pdn", "pip", "pix", "procreate"];
 
 /// DOS EPS: a binary header in front of the PostScript that points to a TIFF or WMF preview.
 const DOS_EPS: [u8; 4] = [0xC5, 0xD0, 0xD3, 0xC6];
@@ -54,6 +54,7 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 /// `._name` sidecar (00 05 16 07) is never taken for the design it is named after.
 pub fn sniff(ext: &str, head: &[u8]) -> bool {
     match ext {
+        "indd" | "indt" => head.starts_with(INDESIGN),
         "ai" => head.starts_with(b"%!PS") && contains(head, b"xmpGImg:image"),
         "eps" | "epsf" => head.starts_with(&DOS_EPS) || (head.starts_with(b"%!PS") && contains(head, b"xmpGImg:image")),
         "pdn" => head.starts_with(b"PDN"),
@@ -70,6 +71,7 @@ fn zip_candidates(ext: &str) -> &'static [&'static str] {
     match ext {
         // the whole drawing (the pasteboard too); the X5–X7 bitmap; the page alone, often blank
         "cdr" | "cdrt" => &["previews/thumbnail.png", "metadata/thumbnails/thumbnail.bmp", "previews/page1.png", "metadata/thumbnails/page1.bmp"],
+        "idml" => &["META-INF/metadata.xml", "Resources/Metadata.xml", "META-INF/thumbnail.jpg", "META-INF/thumbnail.png"],
         "fig" => &["thumbnail.png"],
         // the flattened canvas, then the small preview every version writes
         "kra" => &["mergedimage.png", "preview.png"],
@@ -131,7 +133,8 @@ fn zip_preview(file: File, ext: &str) -> Option<RgbaImage> {
             continue;
         }
         drop(entry);
-        let Some(img) = decode(&bytes) else { continue };
+        let preview = if ext == "idml" && want.ends_with(".xml") { xmp_thumbnail(&bytes) } else { decode(&bytes) };
+        let Some(img) = preview else { continue };
         if may_be_blank(want) && is_blank(&img) {
             continue;
         }
@@ -359,6 +362,53 @@ fn dib(d: &[u8]) -> Option<RgbaImage> {
     decode(&bmp)
 }
 
+// InDesign stores two 4 KiB master pages. The newer one points past the database
+// pages to contiguous objects. Seek over artwork and old revisions: scanning for
+// JPEGs can show a placed photo (or a previous document version) instead of the page.
+const INDESIGN: &[u8; 16] = b"\x06\x06\xed\xf5\xd8\x1d\x46\xe5\xbd\x31\xef\xe7\xfe\x74\xb7\x1d";
+const OBJECT: &[u8; 16] = b"\xde\x39\x39\x79\x51\x88\x4b\x6c\x8e\x63\xee\xf8\xae\xe0\xdd\x38";
+
+pub fn is_indesign(ext: &str) -> bool {
+    matches!(ext, "indd" | "indt" | "idml")
+}
+
+fn indesign(mut file: File) -> Option<RgbaImage> {
+    let mut masters = [0; 8192];
+    file.read_exact(&mut masters).ok()?;
+    let current = masters.chunks_exact(4096).filter(|h| h.starts_with(INDESIGN))
+        .max_by_key(|h| u64::from_le_bytes(h[264..272].try_into().unwrap()))?;
+    let pages = u32_le(current, 280);
+    if pages < 2 {
+        return None;
+    }
+    let mut pos = u64::from(pages) * 4096;
+    let len = file.metadata().ok()?.len();
+    for _ in 0..256 {
+        if pos + 64 > len {
+            break;
+        }
+        file.seek(SeekFrom::Start(pos)).ok()?;
+        let mut header = [0; 32];
+        file.read_exact(&mut header).ok()?;
+        let size = u64::from(u32_le(&header, 24));
+        if !header.starts_with(OBJECT) || pos + size + 64 > len {
+            break;
+        }
+        pos += size + 64;
+        if !(13..=ENTRY_MAX).contains(&size) {
+            continue;
+        }
+        let mut prefix = [0; 13];
+        file.read_exact(&mut prefix).ok()?;
+        if &prefix[4..] == b"<?xpacket" {
+            let mut xmp = vec![0; size as usize - prefix.len()];
+            file.read_exact(&mut xmp).ok()?;
+            return xmp_thumbnail(&xmp);
+        }
+    }
+    None
+}
+
 fn read_preview(path: &Path) -> Option<RgbaImage> {
     let ext = ext_of(path);
     if !is_design_ext(&ext) {
@@ -368,6 +418,9 @@ fn read_preview(path: &Path) -> Option<RgbaImage> {
     let mut head = [0u8; 12];
     file.read_exact(&mut head).ok()?;
     file.seek(SeekFrom::Start(0)).ok()?;
+    if matches!(ext.as_str(), "indd" | "indt") {
+        return indesign(file);
+    }
     if head.starts_with(b"PK\x03\x04") {
         return zip_preview(file, &ext);
     }
@@ -462,8 +515,7 @@ mod tests {
         assert_eq!(preview(&q).map(|i| i.dimensions()), Some((12, 16)));
     }
 
-    #[test]
-    fn xmp_thumbnail_in_postscript() {
+    fn jpeg_base64() -> String {
         let jpeg = {
             let mut out = Vec::new();
             image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(20, 10, image::Rgb([0, 128, 255])))
@@ -485,6 +537,45 @@ mod tests {
             }
             s
         };
+        b64
+    }
+
+    #[test]
+    fn indesign_uses_current_metadata() {
+        let xmp = format!("<?xpacket begin=''?><xmpGImg:image>{}</xmpGImg:image>", jpeg_base64());
+        let mut doc = vec![0u8; 12288];
+        for start in [0, 4096] {
+            doc[start..start + 16].copy_from_slice(INDESIGN);
+            doc[start + 264] = (start / 4096 + 1) as u8;
+            doc[start + 280] = (start / 4096 + 2) as u8;
+        }
+        for stream in ["other object", xmp.as_str()] {
+            doc.extend(OBJECT);
+            doc.extend([0; 8]);
+            doc.extend((stream.len() as u32 + 4).to_le_bytes());
+            doc.extend([0; 4]);
+            doc.extend((stream.len() as u32).to_le_bytes());
+            doc.extend(stream.as_bytes());
+            doc.extend([0; 32]);
+        }
+        for ext in ["indd", "indt"] {
+            assert!(sniff(ext, &doc));
+            assert!(!sniff(ext, b"PK\x03\x04"));
+            let p = temp(&format!("page.{ext}"));
+            std::fs::write(&p, &doc).unwrap();
+            assert_eq!(preview(&p).unwrap().dimensions(), (20, 10));
+        }
+        let p = temp("page.idml");
+        zip_file(&p, &[("META-INF/metadata.xml", xmp.into_bytes())]);
+        assert_eq!(preview(&p).unwrap().dimensions(), (20, 10));
+        let bad = temp("truncated.indd");
+        std::fs::write(&bad, &doc[..doc.len() - 100]).unwrap();
+        assert!(preview(&bad).is_none());
+    }
+
+    #[test]
+    fn xmp_thumbnail_in_postscript() {
+        let b64 = jpeg_base64();
         let p = temp("a.eps");
         std::fs::write(&p, format!("%!PS-Adobe-3.1 EPSF-3.0\r<xmpGImg:image>{b64}</xmpGImg:image>\r%%EOF")).unwrap();
         assert!(sniff("eps", &std::fs::read(&p).unwrap()));

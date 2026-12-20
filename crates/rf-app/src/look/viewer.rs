@@ -186,6 +186,10 @@ mod tests {
         assert_eq!(pick(&probe("afis.cdr", b"PK\x03\x04\x14\0\0\x08")).name(), "image");
         assert_eq!(pick(&probe("logo.ai", b"%PDF-1.6\n%")).name(), "pdf");
         assert_eq!(pick(&probe("logo.eps", b"\xC5\xD0\xD3\xC6\x20\0\0\0")).name(), "image");
+        assert_eq!(pick(&probe("book.idml", b"PK\x03\x04")).name(), "image");
+        for name in ["book.INDD", "layout.indt"] {
+            assert_eq!(pick(&probe(name, b"\x06\x06\xed\xf5\xd8\x1d\x46\xe5\xbd\x31\xef\xe7\xfe\x74\xb7\x1d")).name(), "image");
+        }
         // a macOS "._" sidecar named like a design is not one
         assert_eq!(pick(&probe("._afis.cdr", b"\0\x05\x16\x07\0\x02\0\0")).name(), "hex");
     }

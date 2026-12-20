@@ -668,6 +668,9 @@ fn decode_full_with_orientation(
         if let Some(d) = design(path, max_side) {
             return Ok(d);
         }
+        if crate::design::is_indesign(&ext) {
+            anyhow::bail!("No readable embedded InDesign preview");
+        }
     }
     let raw = is_raw(&ext);
     let mut raw_orientation = 1;

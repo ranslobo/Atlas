@@ -10,6 +10,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Bağlantılar", "Edges"),
     ("Dizini eşitle", "Sync changes"),
     ("Klasörü dizine ekle", "Index folder"),
+    ("Atlas araçları", "Atlas Tools · Search, automation and Windows"),
     ("Görev Yöneticisi · Argus", "Task Manager · Argus"),
     ("Konteynerler", "Containers"),
     ("Depolama temizliği", "Cleanup"),

@@ -4,7 +4,7 @@ use std::{path::{Component, Path, PathBuf}, process::Stdio};
 use rf_app::filee::cli;
 use serde_json::{Value, json};
 
-fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
+pub(super) fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let path = Path::new(relative);
     if relative.is_empty() || relative.contains([':', '\0', '*', '?']) ||
         path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {

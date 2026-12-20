@@ -6056,6 +6056,15 @@ impl Workspace {
             .child(self.nav_button("up", L::ArrowUp, can_up, p, cx, |this, window, cx| this.nav_history(window, cx, |v, cx| v.up(cx))))
             .child(self.nav_button("refresh", L::RotateCw, true, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.refresh(cx))))
             .child(omnibar)
+            .when(self.picker.is_none(), |bar| bar.child(self.nav_button("atlas-tools", L::Wrench, true, p, cx, |_, window, cx| {
+                cx.spawn_in(window, async move |this, cx| {
+                    if let Err(err) = cx.background_executor().spawn(async { std::env::current_exe().and_then(|exe| std::process::Command::new(exe.with_file_name("Tools").join("AtlasTools.exe")).spawn()) }).await {
+                        let _ = this.update_in(cx, |_, window, cx| {
+                            crate::prompt::notice(tooltip_text("atlas-tools"), format!("Tools/AtlasTools.exe: {err}"), window, cx);
+                        });
+                    }
+                }).detach();
+            })))
             .when(self.picker.is_none(), |bar| bar.child(self.nav_button("atlas-task-manager", L::Activity, true, p, cx, |_, window, cx| {
                 cx.spawn_in(window, async move |this, cx| {
                     if let Err(err) = cx.background_executor().spawn(async { crate::argus::open() }).await {
@@ -8712,6 +8721,7 @@ fn tooltip_text(id: &str) -> &'static str {
         "back" => t!("Geri  (Alt+←)"),
         "fwd" => t!("İleri  (Alt+→)"),
         "up" => t!("Üst klasör  (Alt+↑)"),
+        "atlas-tools" => t!("Atlas araçları"),
         "atlas-task-manager" => t!("Görev Yöneticisi · Argus"),
         "refresh" => t!("Yenile  (F5)"),
         "settings" => t!("Ayarlar"),

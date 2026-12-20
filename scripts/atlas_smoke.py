@@ -9,7 +9,7 @@ for flag in ("live", "report", "argus"):
     parser.add_argument("--"+flag, action="store_true")
 options = parser.parse_args()
 bundle = options.bin_dir.resolve()
-for component in ("Atlas.exe", "directlook.exe", "atlas-shortcut.exe", "atlas-agent.exe", "Filee/Filee.exe", "Filee/filee-cli.exe"):
+for component in ("Atlas.exe", "directlook.exe", "atlas-shortcut.exe", "Tools/AtlasTools.exe", "atlas-agent.exe", "Filee/Filee.exe", "Filee/filee-cli.exe"):
     if not (bundle/component).is_file():
         raise SystemExit(f"Incomplete Atlas build: missing {bundle/component}")
 agent = subprocess.Popen([bundle/"atlas-agent.exe",root/"crates"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
@@ -40,7 +40,12 @@ try:
         assert schemas[name]["categories"]["items"]["enum"] == expected
     argus = {n for n in tools if n.startswith("argus_")}
     assert len(argus) == 10 and {"argus_get_overview","argus_list_processes","argus_get_process"} <= argus
-    assert tools - argus - {"codegraph_query"} == {"files_list","containers_list","cleanup_preview","cleanup_report","cleanup_apply","filee_formats","filee_convert"}
+    assert tools - argus - {"codegraph_query"} == {"files_list","containers_list","cleanup_preview","cleanup_report","cleanup_apply","filee_formats","filee_convert","content_search","system_inspect","automation_draft"}
+    assert call("system_inspect",view="purge")["result"]["isError"]
+    assert call("content_search",query=" ")["result"]["isError"]
+    assert call("automation_draft",source="..",destination="rf-win",pattern="*.txt",action="move")["result"]["isError"]
+    draft=call("automation_draft",source="rf-app",destination="rf-win",pattern="*.txt",action="copy")["result"]["structuredContent"]
+    assert draft["Pattern"]=="*.txt" and not draft["Move"]
     assert call("argus_kill_process",pid=0)["error"]["code"]==-32602
     assert call("cleanup_apply",report_id="invalid",categories=["temp"])["result"]["isError"]
     if options.argus:

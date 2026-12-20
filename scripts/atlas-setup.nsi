@@ -9,7 +9,7 @@ InstallDir "${APPDIR}"
 SetCompressor /SOLID zlib
 !define MUI_ICON "..\crates\rf-app\assets\atlas.ico"
 !define MUI_UNICON "..\crates\rf-app\assets\atlas.ico"
-!define MUI_WELCOMEPAGE_TEXT "Install Atlas, Filee, Cleanly, Argus and CodeGraph for your Windows account.$\r$\n$\r$\nAtlas will appear in the Start menu. Win+E is optional. File associations will stay as they are.$\r$\n$\r$\nFinish conversions and close Atlas, DirectLook and Argus before updating. Setup will ask Filee to exit."
+!define MUI_WELCOMEPAGE_TEXT "Install Atlas, Atlas Tools, Filee, Cleanly, Argus and CodeGraph for your Windows account.$\r$\n$\r$\nAtlas will appear in the Start menu. Win+E is optional. File associations will stay as they are.$\r$\n$\r$\nFinish conversions and close Atlas, Atlas Tools, DirectLook and Argus before updating. Setup will ask Filee to exit."
 !insertmacro MUI_PAGE_WELCOME
 Page custom McpPage McpLeave
 !insertmacro MUI_PAGE_INSTFILES
@@ -48,6 +48,7 @@ Page custom McpPage McpLeave
 
 Section "Atlas"
   preflight:
+  !insertmacro CheckWritable "Tools\AtlasTools.exe"
   !insertmacro CheckWritable "Atlas.exe"
   !insertmacro CheckWritable "directlook.exe"
   !insertmacro CheckWritable "atlas-agent.exe"
@@ -82,6 +83,8 @@ Section "Atlas"
   SetOverwrite off
   File /oname=settings.json "filee-settings.json"
   SetOverwrite on
+  SetOutPath "$INSTDIR\Tools"
+  File /r "..\target\release\Tools\*"
   SetOutPath "$INSTDIR\Cleanly"
   File /r "..\target\release\Cleanly\*"
   SetOutPath "$INSTDIR\Argus"
@@ -100,6 +103,7 @@ Section "Atlas"
   ${Else}
     DeleteRegValue HKCU "${RUNKEY}" "AtlasWinE"
   ${EndIf}
+  CreateShortcut "$SMPROGRAMS\Atlas Tools.lnk" "$INSTDIR\Tools\AtlasTools.exe"
   CreateShortcut "$SMPROGRAMS\Atlas.lnk" "$INSTDIR\Atlas.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "Atlas"
   WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "${VERSION}"
@@ -129,6 +133,7 @@ Section "Uninstall"
   !include "..\target\atlas-uninstall.nsh"
   StrCmp "$INSTDIR" "${APPDIR}" 0 done
   DeleteRegValue HKCU "${RUNKEY}" "AtlasWinE"
+  Delete "$SMPROGRAMS\Atlas Tools.lnk"
   Delete "$SMPROGRAMS\Atlas.lnk"
   DeleteRegKey HKCU "${REGKEY}"
   done:

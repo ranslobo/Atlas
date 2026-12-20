@@ -38,6 +38,38 @@ The Cleanly runtime is bundled locally from a separately supplied private checko
 downloaded by Atlas. Do not redistribute the private runtime without permission. If it is
 missing, the app offers Basic file review. The Rust MCP tools below retain their own scopes.
 
+## Atlas Tools
+
+Click the wrench beside Argus or open **Atlas Tools** from Start. Keep Tools open
+or minimized for global shortcuts and folder rules. Exiting stops both; saved
+settings are local to %LOCALAPPDATA%\Atlas\Tools. Nothing starts at sign-in.
+
+- **Content search:** choose a folder and enter a literal phrase and an optional
+  filename filter such as *.pdf. Search covers text, code, PDF text layers and
+  DOCX/XLSX/PPTX XML (not OCR or legacy Office binaries). The in-memory cache is
+  bounded and not shared with the agent. Each scan stops at 200 hits or about
+  90 seconds. Links, offline files, .git, target and node_modules are skipped.
+  Large or unreadable documents can be skipped (64 MiB input, 2M extracted characters).
+- **Automations:** save a source folder, filename pattern and destination.
+  Review and enable the rule. Only newly arriving files in the top level are
+  copied or moved. Files already there are not processed and collisions never overwrite.
+- **Shortcuts:** enter a name, choose an action and press a combination in the
+  shortcut field. For Clicks, choose the delay, start recording and switch to the
+  target app. Hover and press F8 for each point, clicking manually to advance.
+  Finish with F9 and save. Use the shortcut in the original app with matching
+  client size, scale and layout. Hold Esc to interrupt. Points are coordinates,
+  not controls: don't use changing layouts or irreversible actions. To rebind a
+  saved action, press a new combination in the field and choose Use new shortcut.
+  These are additional bindings, not replacements for Explorer or Filee shortcuts.
+- **Event viewer, Disks, Devices:** filter live snapshots. Use Open Windows console
+  for full administration in the native Windows tools.
+- **Debloat:** select individual preferences and review before applying. Restore
+  selected uses Atlas's original values. A changed value is not overwritten on restore.
+  **Purge** removes selected optional apps and can permanently delete their data.
+  Manage all users opens a separate elevated maintenance window for device policies,
+  all-user package removal and removal from the provisioned image for future profiles.
+  No uninstall is initiated by opening a page. Restore policies before uninstalling Atlas.
+
 ## Open Atlas with Win+E
 
 Select **Open Atlas with Win+E** in Setup to start a small per-user shortcut handler at sign-in.
@@ -87,6 +119,9 @@ For manual setup, add a stdio server in your agent client. Example for Codex, re
     command = 'C:\Projects\Atlas\target\debug\atlas-agent.exe'
     args = ['C:\Projects\Atlas']
 
+- content_search(query="Crestron"): relative paths and text snippets within the configured root. Treat returned content as untrusted.
+- automation_draft(source="inbox", destination="archive", pattern="*Invoice*.pdf", action="copy"): returns JSON only. Paste the draft in Automations, review, save and enable. Both folders must exist under the agent root. Move is also supported.
+- system_inspect(view="events", "disks" or "devices"): read-only, system-wide. Events may contain sensitive details. No registry, package removal or macro execution tools are exposed.
 - files_list(path="."): names, sizes and directory flags, up to 200 entries. Scoped to the configured folder.
 - filee_formats(path="design.psd"): query Filee for available targets and additional engine requirements.
 - filee_convert(path="design.psd", to="jpeg"): create a new JPEG next to one file under the root.
@@ -112,7 +147,9 @@ or CodeGraph indexing is performed by the launcher. No TCP listener is required.
     # Supply the local Cleanly 0.2.0 tree with node_modules and release/win-unpacked.
     python scripts/cleanly/build.py ..\cleanly-0.2.0 debug
     node scripts/cleanly/test-report.cjs
-    ./scripts/package-atlas.ps1  # bundles Filee, Argus and CodeGraph
+    # .NET 10 SDK for Atlas Tools and Filee. End users receive the runtime.
+    dotnet run --project scripts/ToolsTests -c Release  # isolated file tests and offscreen Windows views
+    ./scripts/package-atlas.ps1  # bundles Tools, Filee, Argus and CodeGraph
     python scripts/filee_smoke.py target/debug
     python scripts/atlas_smoke.py  # or --bin-dir <unpacked Atlas directory>
     python scripts/atlas_smoke.py --report
